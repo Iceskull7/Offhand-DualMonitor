@@ -15,7 +15,7 @@ foreach($name in @('Offhand.exe','Offhand-Companion.zip','Prepared/2.1.5/Offhand
 New-Item -ItemType Directory -Path $output|Out-Null
 & (Join-Path $PSScriptRoot 'Test-CompanionInteractionBoundary.ps1') -OutputPath (Join-Path $output 'interaction-audit.json')
 $source=Join-Path $public 'Source'
-$files=@('Program.cs','LayoutDocument.cs','WorkspaceLayoutService.cs','FlexibleWorkspaceEditor.cs')|ForEach-Object{Join-Path $source $_}
+$files = & "$PSScriptRoot/../Companion/Get-ProductionSources.ps1"
 $binary=Join-Path $output 'Offhand.exe'
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 & $compiler /nologo /target:winexe /optimize+ /platform:anycpu "/out:$binary" "/win32icon:$root/Media/offhand-logo.ico" "/win32manifest:$source/app.manifest" "/resource:$root/Media/offhand-logo-small.png,Offhand.Companion.Resources.offhand-logo.png" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll @files

@@ -16,7 +16,7 @@ try {
         $compiler=Join-Path $env:WINDIR ('Microsoft.NET/'+$framework+'/v4.0.30319/csc.exe')
         $folder=Join-Path $fixture $arch;New-Item -ItemType Directory -Path $folder|Out-Null
         $exe=Join-Path $folder fixture.exe
-        & $compiler /nologo /langversion:5 /target:exe "/platform:$arch" /main:Offhand.Companion.RegionScaleTest "/out:$exe" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (Join-Path $root Companion/Source/Program.cs) (Join-Path $root Companion/Source/LayoutDocument.cs) (Join-Path $root Companion/Source/WorkspaceLayoutService.cs) (Join-Path $root Companion/Source/FlexibleWorkspaceEditor.cs) (Join-Path $PSScriptRoot CompanionRegionScale.cs)
+        & $compiler /nologo /langversion:5 /target:exe "/platform:$arch" /main:Offhand.Companion.RegionScaleTest "/out:$exe" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1") (Join-Path $PSScriptRoot CompanionRegionScale.cs)
         if($LASTEXITCODE -ne 0){throw 'Region sizing fixture compilation failed'}
         & $exe $folder
         if($LASTEXITCODE -ne 0){throw 'Region sizing fixture failed'}

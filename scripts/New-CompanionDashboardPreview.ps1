@@ -17,8 +17,7 @@ New-Item -ItemType Directory -Path $output | Out-Null
 & (Join-Path $PSScriptRoot 'Test-CompanionInteractionBoundary.ps1') -OutputPath (Join-Path $output 'interaction-audit.json')
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $sourceDirectory = Join-Path $publicDirectory 'Source'
-$files = @('Program.cs', 'LayoutDocument.cs', 'WorkspaceLayoutService.cs', 'FlexibleWorkspaceEditor.cs') |
-    ForEach-Object { Join-Path $sourceDirectory $_ }
+$files = & "$PSScriptRoot/../Companion/Get-ProductionSources.ps1"
 $binary = Join-Path $output 'Offhand.exe'
 $options = @('/nologo', '/target:winexe', '/optimize+', '/platform:anycpu', '/define:UI_PREVIEW',
     "/out:$binary", "/win32manifest:$sourceDirectory\app.manifest", "/win32icon:$root\Media\offhand-logo.ico",

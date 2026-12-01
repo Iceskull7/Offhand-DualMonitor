@@ -166,14 +166,15 @@ It performs the following operations:
   windows.
 - Changes the selected WoW window's border style, position, dimensions, and
   clipping region across the displays selected by the user.
-- In the fork's **Multibox** tab, **Apply layout** moves the secondary WoW
-  windows assigned to monitors and optionally removes their title bars. The
+- In the fork's **Multibox** tab, **Apply layout** moves the WoW windows
+  explicitly assigned to numbered slots and optionally removes their title bars. The
   Companion keeps their original placements and frame styles in memory for
   restoration. Each target is checked by process ID, start time, and window
   handle before use.
 - **Hover to activate windows** changes the current user's Windows active
-  window tracking setting when clicked. The setting affects all applications
-  and persists after the Companion exits. The same control can turn it off.
+  window tracking setting when clicked. The delay slider controls how long the
+  pointer must stay over a window before Windows activates it. Activation and
+  its delay affect all applications and persist after the Companion exits.
 - Reads the connected displays' Windows device names and rectangles so an
   explicit Mainhand/workspace selection survives display reordering and fails
   safely when a saved display is disconnected.

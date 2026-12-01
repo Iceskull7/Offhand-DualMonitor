@@ -20,7 +20,7 @@ New-Item -ItemType Directory -Path $output | Out-Null
 $interactionAudit = Join-Path $output 'interaction-audit.json'
 & (Join-Path $PSScriptRoot 'Test-CompanionInteractionBoundary.ps1') -OutputPath $interactionAudit
 $binary = Join-Path $output 'Offhand.exe'
-& $compiler /nologo /target:winexe /optimize+ /platform:anycpu "/out:$binary" "/win32icon:$root\Media\offhand-logo.ico" "/win32manifest:$appManifest" "/resource:$root\Media\offhand-logo-small.png,Offhand.Companion.Resources.offhand-logo.png" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll $source (Join-Path (Split-Path -Parent $source) LayoutDocument.cs) (Join-Path (Split-Path -Parent $source) WorkspaceLayoutService.cs) (Join-Path (Split-Path -Parent $source) FlexibleWorkspaceEditor.cs)
+& $compiler /nologo /target:winexe /optimize+ /platform:anycpu "/out:$binary" "/win32icon:$root\Media\offhand-logo.ico" "/win32manifest:$appManifest" "/resource:$root\Media\offhand-logo-small.png,Offhand.Companion.Resources.offhand-logo.png" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1")
 if ($LASTEXITCODE -ne 0) { throw 'Candidate compilation failed.' }
 $identity = [Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
 if ($identity.FileVersion -ne '2.1.3.10' -or $identity.ProductVersion -ne '2.1.3') {
@@ -170,6 +170,9 @@ $record = [ordered]@{
     programSha256=(Get-FileHash -LiteralPath $source).Hash
     interactionAuditSha256=(Get-FileHash -LiteralPath $interactionAudit).Hash
     layoutDocumentSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) LayoutDocument.cs)).Hash
+    multiboxWindowsSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) MultiboxWindows.cs)).Hash
+    multiboxDashboardSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) MultiboxDashboard.cs)).Hash
+    multiboxMonitorMapSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) MultiboxMonitorMap.cs)).Hash
     flexibleEditorSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) FlexibleWorkspaceEditor.cs)).Hash
     layoutServiceSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) WorkspaceLayoutService.cs)).Hash
     appManifestSha256=(Get-FileHash -LiteralPath $appManifest).Hash

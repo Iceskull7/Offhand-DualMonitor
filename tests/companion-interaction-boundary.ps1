@@ -1,11 +1,18 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $audit=Join-Path $root scripts/Test-CompanionInteractionBoundary.ps1
-& $audit
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $fixture=Join-Path $tempRoot ('Offhand-interaction-boundary-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture|Out-Null
 try {
+ $auditPath=Join-Path $fixture 'interaction-audit.json'
+ & $audit -OutputPath $auditPath
+ $receipt=Get-Content -LiteralPath $auditPath -Raw | ConvertFrom-Json
+ $compiled=@((& "$root/Companion/Get-ProductionSources.ps1") | ForEach-Object { [IO.Path]::GetFileName($_) })
+ $audited=@($receipt.files | ForEach-Object { $_.path })
+ if (Compare-Object -ReferenceObject $compiled -DifferenceObject $audited -CaseSensitive) {
+  throw 'The compiled and audited Companion source inventories differ.'
+ }
  Get-ChildItem -LiteralPath (Join-Path $root Companion/Source) -Filter '*.cs' -File | Copy-Item -Destination $fixture
  $source=[IO.File]::ReadAllText((Join-Path $root Companion/Source/Program.cs))
  $path=Join-Path $fixture Program.cs
@@ -28,10 +35,13 @@ try {
  Reject ($source+"`n[DllImport(`"kernel32.dll`")] private static extern void NewUnreviewedExport();") 'Unreviewed native import';$checks++
  Reject ($source+"`n[DllImport(`"kernel32.dll`")] unrecognized-declaration") 'Unrecognized native import';$checks++
  [IO.File]::WriteAllText($path,$source,[Text.UTF8Encoding]::new($false))
- $path=Join-Path $fixture WorkspaceLayoutService.cs
+ $path=Join-Path $fixture MultiboxWindows.cs
  $windows=[IO.File]::ReadAllText($path)
  Reject ($windows.Replace('GetTracking(0x1000,','GetTracking(0x1002,')) 'hover setting access changed';$checks++
  Reject ($windows.Replace('SetTracking(0x1001,','SetTracking(0x1003,')) 'hover setting access changed';$checks++
+ Reject ($windows.Replace('GetTracking(0x2002,','GetTracking(0x100C,')) 'hover setting access changed';$checks++
+ Reject ($windows.Replace('SetTracking(0x2003,','SetTracking(0x100D,')) 'hover setting access changed';$checks++
+ Reject ($windows.Replace('new UIntPtr(delay), 0x0001 | 0x0002','new UIntPtr(delay), 0')) 'hover setting access changed';$checks++
  Reject ($windows.Replace('EntryPoint = "SystemParametersInfoW"','EntryPoint = "DifferentExport"')) 'entry point';$checks++
  Reject ($windows+"`nvoid ExtraDesktopWrite() { SetTracking(0x1003, 0, IntPtr.Zero, 0); }") 'hover setting access changed';$checks++
  [IO.File]::WriteAllText($path,$windows,[Text.UTF8Encoding]::new($false))

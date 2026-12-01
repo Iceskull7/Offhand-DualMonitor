@@ -4743,12 +4743,6 @@ namespace Offhand.Companion
             pinned = false;
         }
 
-        internal bool CanArrangeFollower(WoWClientWindow expectedMain, WoWClientWindow follower)
-        {
-            return Current != null && Current.SameWindow(expectedMain)
-                && follower != null && follower.Pid != Current.Pid;
-        }
-
         // Continue monitoring an already spanned window if another client is subsequently opened.
         internal void Pin() { ForgetCoARelaunch(); pinned = true; }
 
@@ -5984,7 +5978,7 @@ namespace Offhand.Companion
         }
     }
 
-    public class CompanionForm : Form
+    public partial class CompanionForm : Form
     {
 #if HDR_DPI_DIAGNOSTICS_TEST || GRAININESS_TEST || FOREVER_GRAPHICS_RECOVERY_TEST || RETAIL_GRAPHICS_RECOVERY_TEST || CLASSIC_GRAPHICS_RECOVERY_TEST
         internal const string BaseVersion = "2.1.2";
@@ -6110,7 +6104,8 @@ namespace Offhand.Companion
         private enum DashboardPage { Setup, Advanced, Multibox }
         private Button setupTab, advancedTab, multiboxTab;
         private DashboardPage dashboardPage;
-        private Label clientPickerLabel;
+        private TableLayoutPanel clientPickerRow;
+        private Rectangle? prePlannerBounds;
         private TableLayoutPanel multiboxPanel;
         private Control[] spanControls;
         private TutorialOverlay tutorialOverlay;
@@ -6955,7 +6950,7 @@ namespace Offhand.Companion
             internal string Root;
             internal MonitorSelection.Plan Plan;
             internal Rectangle? RestoredBounds;
-            internal bool Consumed;
+            internal bool Consumed, PlacementQueued;
         }
         private CoADisplayAction coaDisplayAction;
         private bool recoveringCoADisplay;
@@ -6976,7 +6971,7 @@ namespace Offhand.Companion
         private WoWClientWindow RecoverCoASelection(List<WoWClientWindow> clients, WoWClientWindow selected)
         {
             var action = coaDisplayAction;
-            if (action == null || action.Consumed || action.Owner.SameWindow(selected)
+            if (action == null || action.Consumed || multiboxWindows.HasChanges(action.Owner) || action.Owner.SameWindow(selected)
                 || (selected != null && selected.Pid != action.Owner.Pid)
                 || action.Generation != displaySelectionGeneration
                 || !coaWindow.ReadBeforeReset(action.Owner.Handle, action.RestoredBounds.HasValue)) return selected;
@@ -6989,6 +6984,7 @@ namespace Offhand.Companion
                 || RemoteDesktop.Read() != RemoteDesktop.State.Local
                 || !MonitorSelection.SameDisplays(action.Displays, ReadDisplays())) return selected;
             action.Consumed = true;
+            action.PlacementQueued = true;
             action.Owner = next;
             clientSelection.Select(next);
             // The normal auto-span timer must wait for the queued placement,
@@ -6998,6 +6994,7 @@ namespace Offhand.Companion
                 Style = action.Original.Style, ClientSize = action.Original.ClientSize };
             BeginInvoke((Action)delegate
             {
+                action.PlacementQueued = false;
                 if (action != coaDisplayAction || !next.SameWindow(clientSelection.Current)
                     || action.Generation != displaySelectionGeneration || RemoteDesktop.Read() != RemoteDesktop.State.Local
                     || !MonitorSelection.SameDisplays(action.Displays, ReadDisplays())) return;
@@ -8273,195 +8270,13 @@ namespace Offhand.Companion
             return row;
         }
 
-        private readonly MultiboxWindows multiboxWindows = new MultiboxWindows();
-        private TableLayoutPanel multiboxRows;
-        private ComboBox multiboxLayout;
-        private CheckBox multiboxTitles, multiboxHover;
-        private Label multiboxHint, multiboxResult;
-        private Button multiboxApply, multiboxRestore;
-        private List<MonitorSelection.Display> multiboxDisplays;
-        private readonly List<MultiboxRow> multiboxClients = new List<MultiboxRow>();
-
-        private sealed class MultiboxRow
-        {
-            internal WoWClientWindow Client;
-            internal Label Caption;
-            internal ComboBox Monitor;
-        }
-
-        private TableLayoutPanel CreateMultiboxPanel()
-        {
-            var panel = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(12), BackColor = cCard, ForeColor = cText, AccessibleName = "Multibox window layouts" };
-            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            var title = new Label { Text = "Secondary windows", AutoSize = true, ForeColor = cGold,
-                Font = new Font("Segoe UI", 10, FontStyle.Bold) };
-            multiboxHint = new Label { Dock = DockStyle.Fill, AutoSize = true, ForeColor = cText };
-            multiboxRows = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2,
-                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
-            multiboxRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
-            multiboxRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
-            multiboxLayout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Secondary window layout",
-                Anchor = AnchorStyles.Left, Width = 140 };
-            CompanionUi.StyleCombo(multiboxLayout);
-            foreach (MultiboxLayout layout in Enum.GetValues(typeof(MultiboxLayout))) multiboxLayout.Items.Add(layout);
-            multiboxLayout.SelectedItem = MultiboxLayout.Grid;
-            var options = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
-            options.Controls.Add(new Label { Text = "Layout", AutoSize = true, Anchor = AnchorStyles.Left });
-            options.Controls.Add(multiboxLayout);
-            multiboxTitles = new CheckBox { Text = "Remove Title Bars", AutoSize = true, Anchor = AnchorStyles.Left };
-            options.Controls.Add(multiboxTitles);
-            var apply = CreateButton("Apply layout", 0, 0, 170, 34, cBtnPrimaryBg, cGoldBright, cGold);
-            var restore = CreateButton("Restore windows", 0, 0, 170, 34, cBtnBg, cText, cBorder);
-            multiboxApply = apply;
-            multiboxRestore = restore;
-            apply.Enabled = restore.Enabled = false;
-            apply.Click += (s, e) => ApplyMultiboxLayout();
-            restore.Click += (s, e) => {
-                try { multiboxWindows.RestoreAll(); SetMultiboxResult("Restored secondary windows."); }
-                catch (Exception ex) { SetMultiboxResult("Restore failed: " + ex.Message); }
-                MultiboxClients();
-            };
-            var actions = DashboardButtonRow(new Control[] { apply, restore }, 34);
-            multiboxResult = new Label { AutoSize = true, Dock = DockStyle.Fill, UseMnemonic = false,
-                ForeColor = cGold, AccessibleName = "Window layout result" };
-            multiboxHover = new CheckBox { Text = "Hover to activate windows", AutoSize = true, AutoCheck = false };
-            multiboxHover.AccessibleDescription = "Windows setting for all applications. Takes effect immediately.";
-            multiboxHover.Click += (s, e) => {
-                try { MultiboxWindows.SetHover(!multiboxHover.Checked); }
-                catch (Exception ex) { SetMultiboxResult("Hover setting could not be changed: " + ex.Message); }
-                ReadMultiboxHover();
-            };
-            var hoverNote = new Label { Text = "Windows setting for all applications. Takes effect immediately.",
-                Dock = DockStyle.Fill, AutoSize = true, ForeColor = cMuted };
-            foreach (Control control in new Control[] { title, multiboxHint, multiboxRows, options, actions,
-                multiboxResult, multiboxHover, hoverNote }) {
-                panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                panel.Controls.Add(control, 0, panel.RowCount++);
-            }
-            return panel;
-        }
-
-        private void SetMultiboxResult(string message)
-        {
-            multiboxResult.Text = message;
-            AddLog(message);
-        }
-
-        private void ReadMultiboxHover()
-        {
-            try {
-                multiboxHover.Checked = MultiboxWindows.ReadHover();
-                multiboxHover.Enabled = true;
-            }
-            catch (Exception ex) {
-                multiboxHover.Enabled = false;
-                SetMultiboxResult("Windows hover setting unavailable: " + ex.Message);
-            }
-        }
-
-        private void RefreshMultiboxRows(List<WoWClientWindow> clients, WoWClientWindow primary)
-        {
-            var others = clients.FindAll(client => !client.SameWindow(primary));
-            bool sameDisplays = MonitorSelection.SameDisplays(multiboxDisplays, uiDisplays);
-            bool sameClients = others.Count == multiboxClients.Count;
-            for (int i = 0; sameClients && i < others.Count; i++)
-                sameClients = others[i].SameWindow(multiboxClients[i].Client);
-            if (!sameDisplays || !sameClients) {
-                var old = new List<MultiboxRow>(multiboxClients);
-                multiboxRows.SuspendLayout();
-                try {
-                    multiboxRows.Controls.Clear();
-                    multiboxRows.RowStyles.Clear();
-                    multiboxRows.RowCount = 0;
-                    multiboxClients.Clear();
-                    multiboxDisplays = uiDisplays;
-                    foreach (var client in others) {
-                        var display = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill,
-                            AccessibleName = "Target monitor for PID " + client.Pid, DropDownWidth = 350 };
-                        CompanionUi.StyleCombo(display);
-                        display.Items.Add("Keep current position");
-                        for (int i = 0; i < multiboxDisplays.Count; i++)
-                            display.Items.Add(FormatMainhandDropDownLabel(multiboxDisplays[i], i));
-                        var previous = old.Find(row => client.SameWindow(row.Client));
-                        display.SelectedIndex = sameDisplays && previous != null ? previous.Monitor.SelectedIndex : 0;
-                        display.SelectedIndexChanged += (s, e) => UpdateMultiboxActions();
-                        var label = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, UseMnemonic = false,
-                            TextAlign = ContentAlignment.MiddleLeft, ForeColor = cText };
-                        int rowIndex = multiboxRows.RowCount++;
-                        multiboxRows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                        multiboxRows.Controls.Add(label, 0, rowIndex);
-                        multiboxRows.Controls.Add(display, 1, rowIndex);
-                        multiboxClients.Add(new MultiboxRow { Client = client, Caption = label, Monitor = display });
-                    }
-                    foreach (var row in old) {
-                        row.Monitor.Dispose();
-                        row.Caption.Dispose();
-                    }
-                }
-                finally { multiboxRows.ResumeLayout(true); }
-            }
-            for (int i = 0; i < others.Count; ++i) {
-                var row = multiboxClients[i];
-                row.Client = others[i];
-                string caption = row.Client.ToString();
-                if (row.Caption.Text != caption) {
-                    row.Caption.Text = caption;
-                    uiToolTips.SetToolTip(row.Caption, caption);
-                }
-            }
-            multiboxHint.Text = remoteState != RemoteDesktop.State.Local ? "Window layouts require a local Windows session."
-                : primary == null ? "Choose the Offhand main client above before arranging other windows."
-                : others.Count == 0 ? "Open another WoW client to assign it to a monitor."
-                : "Choose a monitor for each secondary window you want to arrange.";
-            UpdateMultiboxActions();
-            multiboxRestore.Enabled = clients.Exists(client => multiboxWindows.HasChanges(client));
-        }
-
-        private void UpdateMultiboxActions()
-        {
-            multiboxApply.Enabled = remoteState == RemoteDesktop.State.Local && MultiboxPrimary != null &&
-                multiboxClients.Exists(row => row.Monitor.SelectedIndex > 0);
-        }
-
-        private void ApplyMultiboxLayout()
-        {
-            var primary = MultiboxPrimary;
-            var monitors = multiboxDisplays;
-            var layout = (MultiboxLayout)multiboxLayout.SelectedItem;
-            int placed = 0;
-            try {
-                if (primary == null || RemoteDesktop.Read() != RemoteDesktop.State.Local)
-                    throw new InvalidOperationException("Select the Offhand main client in a local Windows session.");
-                if (!MonitorSelection.SameDisplays(monitors, ReadDisplays()))
-                    throw new InvalidOperationException("The displays changed. Review monitor assignments and try again.");
-                for (int i = 0; i < monitors.Count; ++i) {
-                    var assigned = multiboxClients.FindAll(row => row.Monitor.SelectedIndex == i + 1);
-                    if (assigned.Count == 0) continue;
-                    var slots = MultiboxWindows.Slots(monitors[i].WorkArea, assigned.Count, layout);
-                    for (int n = 0; n < assigned.Count; ++n) {
-                        var client = assigned[n].Client;
-                        if (!CanArrangeMultiboxClient(primary, client))
-                            throw new InvalidOperationException("A selected WoW window changed. Review the client list.");
-                        multiboxWindows.Apply(primary, client, slots[n], multiboxTitles.Checked);
-                        placed++;
-                    }
-                }
-                SetMultiboxResult(string.Format("Arranged {0} secondary window(s).", placed));
-            }
-            catch (Exception ex) {
-                SetMultiboxResult(string.Format("Layout stopped after {0} window(s): {1}", placed, ex.Message));
-            }
-            MultiboxClients();
-        }
-
         private TableLayoutPanel CreateClientPicker()
         {
             var row = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, Padding = Padding.Empty, BackColor = cBg };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            clientPickerLabel = new Label { Text = "WoW client", ForeColor = cText, AutoSize = true,
+            var clientPickerLabel = new Label { Text = "WoW client", ForeColor = cText, AutoSize = true,
                 Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) };
             cmbWowClient = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill,
                 AccessibleName = "WoW client", Margin = Padding.Empty, MaxDropDownItems = 12 };
@@ -8607,8 +8422,9 @@ namespace Offhand.Companion
             };
             layoutNotice.Controls.AddRange(new Control[] { lblLayoutNoticeHeading, lblLayoutNotice, btnDismissLayoutNotice });
             spanControls = new Control[] { actionRow, spanExpectation, status };
+            clientPickerRow = CreateClientPicker();
             multiboxPanel = CreateMultiboxPanel();
-            foreach (Control item in new Control[] { header, dashboardNavigation, CreateClientPicker(), multiboxPanel, actionRow, layoutNotice, spanExpectation, status, config, advanced, diagnostics, log })
+            foreach (Control item in new Control[] { header, dashboardNavigation, clientPickerRow, multiboxPanel, actionRow, layoutNotice, spanExpectation, status, config, advanced, diagnostics, log })
             {
                 item.Dock = DockStyle.Top;
                 item.Margin = new Padding(0, 0, 0, 10);
@@ -8670,13 +8486,14 @@ namespace Offhand.Companion
             dashboardScroll.SuspendLayout();
             dashboardStack.SuspendLayout();
             try {
+                ResizeForMultiboxPage(page);
                 dashboardPage = page;
                 bool multibox = page == DashboardPage.Multibox;
                 foreach (var control in spanControls) control.Visible = !multibox;
                 configurationPanel.Visible = page == DashboardPage.Setup;
                 advancedPanel.Visible = diagnosticsPanel.Visible = activityPanel.Visible = page == DashboardPage.Advanced;
                 multiboxPanel.Visible = multibox;
-                clientPickerLabel.Text = cmbWowClient.AccessibleName = multibox ? "Offhand main client" : "WoW client";
+                clientPickerRow.Visible = !multibox;
                 if (multibox) {
                     MultiboxClients();
                     ReadMultiboxHover();
@@ -8706,7 +8523,7 @@ namespace Offhand.Companion
                 tab.AccessibleName = tab == setupTab ? "Setup tab" : tab == advancedTab ? "Advanced tab" : "Multibox tab";
                 tab.AccessibleDescription = (selected ? "Selected. " : "") + (tab == advancedTab
                     ? "Workspace layouts, profiles, automatic spanning, diagnostics and activity log. " + (custom ? "Custom layout saved." : "")
-                    : tab == multiboxTab ? "Choose an Offhand main client and arrange secondary windows on your displays."
+                    : tab == multiboxTab ? "Plan slots across monitors and assign game windows."
                     : "Display selection and setup guidance. Switching tabs does not change your saved layout.");
             }
         }
@@ -9818,7 +9635,8 @@ namespace Offhand.Companion
                 if (remoteSpan != null && remoteSpan.ProcessId == proc.Id && GetWoWWindowHandle(proc) != remoteSpan.Handle)
                     InvalidateRemoteSpan();
                 AddonStatus status = TestOffhandAddonStatus(proc);
-                ObserveWindowCoverage(proc, status, local, currentDisplays);
+                bool multiboxPlaced = multiboxWindows.HasChanges(clientSelection.Current);
+                ObserveWindowCoverage(proc, status, local && !multiboxPlaced, currentDisplays);
                 UpdateClientStatus(status, true);
                 RememberWowDirectory(status.WowDir);
                 bridgeAttemptedWhileStopped = false;
@@ -9832,7 +9650,7 @@ namespace Offhand.Companion
                 bool trialOnHold = currentDisplayPlan != null && appSettings.ContainsKey(
                     AutoSpanAttemptPolicy.TrialHoldKey(currentDisplayPlan, currentDisplays));
                 IntPtr observedHandle = IntPtr.Zero;
-                if (currentDisplayPlan != null)
+                if (!multiboxPlaced && currentDisplayPlan != null)
                 {
                     observedHandle = GetWoWWindowHandle(proc);
                     NativeMethods.RECT observedRect = new NativeMethods.RECT();
@@ -9900,7 +9718,7 @@ namespace Offhand.Companion
                 if (local && selectedLayoutApplied)
                     coaWindow.Observe(proc, observedHandle, status.WowDir, currentDisplayPlan, null,
                         coaDisplayAction != null && coaDisplayAction.Owner.SameWindow(clientSelection.Current));
-                else if (local && coaDisplayAction != null && coaDisplayAction.Owner.SameWindow(clientSelection.Current)
+                else if (!multiboxPlaced && local && coaDisplayAction != null && coaDisplayAction.Owner.SameWindow(clientSelection.Current)
                     && coaDisplayAction.RestoredBounds.HasValue && restoredPids.Contains(proc.Id))
                     coaWindow.Observe(proc, GetWoWWindowHandle(proc), status.WowDir, coaDisplayAction.Plan, coaDisplayAction.RestoredBounds, true);
                 else coaWindow.Clear();
@@ -9920,7 +9738,7 @@ namespace Offhand.Companion
                         AddLog("Missing-monitor recovery filled the surviving Mainhand display. Reconnect the workspace display before spanning again.");
                 }
 
-                if (local && !GraphicsRecoveryTestBuild && AutoSpanAttemptPolicy.ShouldAttempt(isMonitoring, chkAutoSpan.Checked,
+                if (!multiboxPlaced && local && !GraphicsRecoveryTestBuild && AutoSpanAttemptPolicy.ShouldAttempt(isMonitoring, chkAutoSpan.Checked,
                     status.Installed, currentDisplayPlan != null,
                     spannedPids.Contains(proc.Id), restoredPids.Contains(proc.Id),
                     failedAutoSpanPids.Contains(proc.Id)))
@@ -10076,12 +9894,6 @@ namespace Offhand.Companion
                 selected = clientSelection.FollowCoARelaunch(clients, processCount);
                 if (selected != null) AddLog("Detected a new launch of the restored CoA client: " + selected + ".");
             }
-            if (!RestoreFollowerBeforePromotion(selected, false))
-            {
-                coaDisplayAction = null;
-                clientSelection.Select(null);
-                selected = null;
-            }
             knownClients = clients;
             RefreshClientPicker(clients, selected);
             return clients;
@@ -10093,27 +9905,22 @@ namespace Offhand.Companion
             return RefreshClientSelection(out any);
         }
 
-        private WoWClientWindow MultiboxPrimary { get { return clientSelection.Current; } }
-
-        private bool CanArrangeMultiboxClient(WoWClientWindow primary, WoWClientWindow secondary)
+        internal bool CanArrangeMultiboxClient(WoWClientWindow client)
         {
-            // MultiboxWindows.Apply reopens both exact windows before moving anything.
-            return clientSelection.CanArrangeFollower(primary, secondary);
-        }
-
-        private bool RestoreFollowerBeforePromotion(WoWClientWindow client, bool showError)
-        {
-            if (!multiboxWindows.HasChanges(client)) return true;
-            // A subsequent Offhand span must capture the client's own placement.
-            try { multiboxWindows.Restore(client); return true; }
-            catch (Exception ex)
-            {
-                string message = "Could not restore the Multibox window before selecting it as the Offhand main client: " + ex.Message;
-                AddLog(message);
-                if (showError)
-                    MessageBox.Show(this, message, "Offhand main client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (client == null || !knownClients.Exists(client.SameWindow) || spannedPids.Contains(client.Pid))
                 return false;
-            }
+            if (remoteSpan != null && remoteSpan.ProcessId == client.Pid && remoteSpan.Handle == client.Handle)
+                return false;
+            var coa = coaDisplayAction;
+            if (coa != null && coa.Owner.SameWindow(client) && (coa.PlacementQueued || recoveringCoADisplay
+                || (!coa.Consumed && coaWindow.ReadBeforeReset(client.Handle, coa.RestoredBounds.HasValue)))) return false;
+            if (!client.SameWindow(clientSelection.Current)) return true;
+
+            // The picker alone does not give Offhand ownership of the window.
+            // A trial, delayed verification or queued automatic span does.
+            return !spanInProgress && standardRespanTimer == null
+                && !(isMonitoring && chkAutoSpan.Checked && launchTimes.ContainsKey(client.Pid)
+                    && !restoredPids.Contains(client.Pid) && !failedAutoSpanPids.Contains(client.Pid));
         }
 
         private void SelectClient(WoWClientWindow choice)
@@ -10134,7 +9941,6 @@ namespace Offhand.Companion
                 AddLog("The chosen WoW window has closed or changed. Select a running client again.");
                 return;
             }
-            if (!RestoreFollowerBeforePromotion(live, true)) return;
             if (coaDisplayAction != null && !coaDisplayAction.Owner.SameWindow(live)) coaDisplayAction = null;
             clientSelection.Select(live);
             RefreshClientPicker(clients, live);
@@ -10323,6 +10129,7 @@ namespace Offhand.Companion
                 RemoteSpan activeRemoteSpan = remoteSpan;
                 proc = manual ? GetWoWProcess() : OpenLiveClient(clientSelection.Current);
                 if (proc == null) throw new InvalidOperationException("Select a running WoW client in the Companion before restoring its window.");
+                if (manual) multiboxWindows.Restore(clientSelection.Current);
                 classicRecovery.Remove(proc.Id);
                 coaWindow.Clear();
                 IntPtr handle = GetWoWWindowHandle(proc);
@@ -10687,10 +10494,10 @@ namespace Offhand.Companion
                 {
                     WindowSnapshot originalWindow;
                     NativeMethods.RECT client;
-                    Size baseline = Size.Empty;
+                    Size baseline = multiboxWindows.OriginalClientSize(confirmedClient);
                     if (originalWindows.TryGetValue(proc.Id, out originalWindow) && originalWindow.Handle == handle)
                         baseline = originalWindow.ClientSize;
-                    else if (NativeMethods.GetClientRect(handle, out client))
+                    else if (baseline.IsEmpty && NativeMethods.GetClientRect(handle, out client))
                         baseline = new Size(client.Width, client.Height);
                     Rectangle visible = plan.Bounds;
                     plan.Bounds = CoACanvas.FitPlan(plan, CoACanvas.Resolution(status.WowDir, baseline));
@@ -10754,6 +10561,13 @@ namespace Offhand.Companion
                 if (!remote && Array.Exists(plan.Indices, index => DisplayIdentity.IsMirror(displays[index].StableId))
                     && !MonitorSelection.SameDisplays(displays, ReadDisplays()))
                     throw new InvalidOperationException("Windows changed the mirrored displays. Review the current arrangement before spanning.");
+                // Offhand must capture the real pre-span placement. Merely choosing
+                // this client for Offhand should leave an active Multibox layout alone.
+                if (multiboxWindows.HasChanges(confirmedClient))
+                {
+                    multiboxWindows.Restore(confirmedClient);
+                    if (!IsLiveClient(proc, confirmedClient)) throw new InvalidOperationException("The selected WoW window changed.");
+                }
                 rollback = new SpanRollback(Path.Combine(status.WowDir, "Interface", "AddOns", "Offhand", "Core", "CompanionTopology.lua"), handle);
                 string topologyUpdate = rollback.PrepareTopology(status.WowDir, plan, displays, trial);
                 if (topologyUpdate != null) AddLog(topologyUpdate);

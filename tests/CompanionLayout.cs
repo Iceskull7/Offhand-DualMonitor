@@ -503,16 +503,16 @@ namespace Offhand.Companion
                     multibox.AccessibleDescription.StartsWith("Selected.") != (key == Keys.End))
                     throw new Exception("Navigation keyboard handler lost its page selection: " + key);
                 if (key == Keys.End) {
-                    var primaryPicker = One<ComboBox>(form, combo => combo.AccessibleName == "Offhand main client");
-                    var layout = One<ComboBox>(form, combo => combo.AccessibleName == "Secondary window layout");
                     var windowPanel = One<TableLayoutPanel>(form, table => table.AccessibleName == "Multibox window layouts");
-                    var removeTitles = One<CheckBox>(windowPanel, box => box.Text == "Remove Title Bars");
+                    var picker = One<ComboBox>(form, combo => combo.AccessibleName == "WoW client");
+                    var delay = One<TrackBar>(windowPanel, bar => bar.AccessibleName == "Hover delay");
                     var hover = One<CheckBox>(windowPanel, box => box.Text == "Hover to activate windows");
                     LayoutAll(form);
-                    if (layout.Items.Count != 3 || removeTitles.Checked || hover.AutoCheck ||
-                        primaryPicker.Parent == null || stack.GetRowHeights()[stack.GetRow(windowPanel)] == 0 ||
+                    if (hover.AutoCheck || delay.Minimum > 30 || delay.Maximum < 30 ||
+                        stack.GetRowHeights()[stack.GetRow(picker.Parent)] != 0 ||
+                        stack.GetRowHeights()[stack.GetRow(windowPanel)] == 0 ||
                         stack.GetRowHeights()[stack.GetRow(config)] != 0 || stack.GetRowHeights()[stack.GetRow(advanced)] != 0)
-                        throw new Exception("Multibox must expose one main-client picker, its own layout choices and explicit window actions.");
+                        throw new Exception("The planner must expose its own window controls independently of the Offhand span picker.");
                 }
             }
             if (settings.Count != before.Count || before.Any(pair => !settings.ContainsKey(pair.Key) || settings[pair.Key] != pair.Value))
@@ -1002,59 +1002,136 @@ namespace Offhand.Companion
             Console.WriteLine("PASS: disposing an active dashboard stops polling and ignores late ticks, resume requests and Activity Log updates");
         }
 
+        private static MonitorSelection.Display PlannerDisplay(int number, string name, int left, int width)
+        {
+            return new MonitorSelection.Display {
+                Index = number - 1, DeviceName = @"\\.\DISPLAY" + number, StableId = "fixture-display-" + number,
+                FriendlyName = name, Primary = number == 1, Bounds = new Rectangle(left, 0, width, 1080),
+                WorkArea = new Rectangle(left, 0, width, 1040)
+            };
+        }
+
         private static void CheckMultiboxPage()
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             using (var form = new CompanionForm())
             {
-                form.CreateControl();
                 var type = typeof(CompanionForm);
+                type.GetField("startupIntroductionScheduled", flags).SetValue(form, true);
+                form.Show();
+                var timer = (Timer)type.GetField("monitorTimer", flags).GetValue(form);
+                if (timer != null) timer.Stop();
+                Application.DoEvents();
+                var original = form.Bounds;
                 var tab = One<Button>(form, button => button.AccessibleName == "Multibox tab");
-                typeof(Button).GetMethod("OnClick", flags).Invoke(tab, new object[] { EventArgs.Empty });
-                One<ComboBox>(form, combo => combo.AccessibleName == "Offhand main client");
-                var layout = One<ComboBox>(form, combo => combo.AccessibleName == "Secondary window layout");
-                var apply = One<Button>(form, button => button.Text == "Apply layout");
-                if (!tab.AccessibleDescription.StartsWith("Selected.") ||
-                    !layout.Items.Cast<MultiboxLayout>().SequenceEqual(new[] { MultiboxLayout.Grid, MultiboxLayout.Rows, MultiboxLayout.Columns }))
-                    throw new Exception("Multibox navigation or layout selection failed.");
+                tab.PerformClick();
+                form.ClientSize = new Size(1280, 900);
+                Application.DoEvents();
+                var planner = One<TableLayoutPanel>(form, panel => panel.AccessibleName == "Multibox window layouts");
+                var map = One<MultiboxMonitorMap>(planner, control => true);
+                var delay = One<TrackBar>(planner, bar => bar.AccessibleName == "Hover delay");
+                var hover = One<CheckBox>(planner, box => box.Text == "Hover to activate windows");
+                var apply = One<Button>(planner, button => button.Text == "Apply layout");
+                Func<string, Button> buttonByName = name => One<Button>(planner, button => button.AccessibleName == name);
+                Func<int, ComboBox> client = n => One<ComboBox>(planner, combo => combo.AccessibleName == "Client for slot " + n);
+                Func<int, ComboBox> monitor = n => One<ComboBox>(planner, combo => combo.AccessibleName == "Monitor for slot " + n);
+                if (!tab.AccessibleDescription.StartsWith("Selected.") || delay.Minimum != 0 ||
+                    delay.Maximum != MultiboxWindows.MaxHoverDelayMs)
+                    throw new Exception("Multibox navigation or hover delay range is incorrect.");
+                int expectedDelay = hover.Checked ? (int)Math.Min((uint)delay.Maximum, MultiboxWindows.ReadHoverDelay()) : 30;
+                if (delay.Value != expectedDelay)
+                    throw new Exception("Expected initial hover delay " + expectedDelay + " ms; found " + delay.Value + " ms.");
+                if (!hover.Checked) {
+                    uint originalDelay = MultiboxWindows.ReadHoverDelay();
+                    delay.Value = 90;
+                    if (!Descendants(planner).OfType<Label>().Any(label => label.Text.Contains("90 ms")) ||
+                        MultiboxWindows.ReadHoverDelay() != originalDelay)
+                        throw new Exception("Choosing a delay while hover is off must update the preview only.");
+                    delay.Value = expectedDelay;
+                }
 
-                var primary = new WoWClientWindow(100, 1, new IntPtr(10), "Main", "Wow");
-                var follower = new WoWClientWindow(200, 2, new IntPtr(20), "Secondary", "Wow");
-                var roster = new List<WoWClientWindow> { primary, follower };
+                var roster = new List<WoWClientWindow> {
+                    new WoWClientWindow(1040, 1, new IntPtr(10), "Orion", "Wow"),
+                    new WoWClientWindow(2080, 2, new IntPtr(20), "Lyra", "Wow"),
+                    new WoWClientWindow(3120, 3, new IntPtr(30), "Vega", "Wow")
+                };
                 var displays = new List<MonitorSelection.Display> {
-                    new MonitorSelection.Display { DeviceName = "DISPLAY1", Bounds = new Rectangle(0,0,800,600), Primary = true },
-                    new MonitorSelection.Display { DeviceName = "DISPLAY2", Bounds = new Rectangle(-1024,0,1024,768) }
+                    PlannerDisplay(1, "Center", 0, 1920), PlannerDisplay(2, "Left", -1920, 1920),
+                    PlannerDisplay(3, "Right", 1920, 1920)
+                };
+                var selection = (WoWClientSelection)type.GetField("clientSelection", flags).GetValue(form);
+                var refreshRows = type.GetMethod("RefreshMultiboxRows", flags);
+                Action refresh = () => {
+                    type.GetField("knownClients", flags).SetValue(form, roster);
+                    type.GetField("uiDisplays", flags).SetValue(form, displays);
+                    refreshRows.Invoke(form, new object[] { roster, selection.Current });
+                    LayoutAll(form);
                 };
                 type.GetField("remoteState", flags).SetValue(form, RemoteDesktop.State.Local);
-                type.GetField("uiDisplays", flags).SetValue(form, displays);
-                var selection = (WoWClientSelection)type.GetField("clientSelection", flags).GetValue(form);
-                selection.Select(primary);
-                var refresh = type.GetMethod("RefreshMultiboxRows", flags);
-                refresh.Invoke(form, new object[] { roster, primary });
-                if (Descendants(form).OfType<ComboBox>().Any(combo => combo.AccessibleName == "Target monitor for PID 100"))
-                    throw new Exception("The primary client appeared among secondary assignments.");
-                Func<ComboBox> monitor = () => One<ComboBox>(form, combo => combo.AccessibleName == "Target monitor for PID 200");
-                if (monitor().Items.Count != 3 || monitor().SelectedIndex != 0 || apply.Enabled)
-                    throw new Exception("Unassigned clients must keep their placement.");
-                monitor().SelectedIndex = 1;
-                monitor().SelectedIndex = 2;
-                refresh.Invoke(form, new object[] { roster, primary });
-                if (monitor().SelectedIndex != 2 || !apply.Enabled)
-                    throw new Exception("Reassigning the secondary's monitor was lost on refresh.");
-                monitor().SelectedIndex = 0;
-                if (apply.Enabled) throw new Exception("Apply stayed enabled with no monitor assignments.");
-                monitor().SelectedIndex = 1;
-                roster[1] = new WoWClientWindow(200, 3, new IntPtr(20), "Relaunched", "Wow");
-                refresh.Invoke(form, new object[] { roster, primary });
-                if (monitor().SelectedIndex != 0 || apply.Enabled)
-                    throw new Exception("A relaunched client inherited another window's assignment.");
-                monitor().SelectedIndex = 2;
-                type.GetField("uiDisplays", flags).SetValue(form, displays.Take(1).ToList());
-                refresh.Invoke(form, new object[] { roster, primary });
-                if (monitor().Items.Count != 2 || monitor().SelectedIndex != 0 || apply.Enabled)
-                    throw new Exception("A disconnected display left a stale assignment.");
+                selection.Select(null);
+                refresh();
+                foreach (int n in new[] { 1, 10, 3 }) {
+                    buttonByName("Slot count " + n).PerformClick();
+                    if (Descendants(planner).OfType<ComboBox>().Count(combo => (combo.AccessibleName ?? "").StartsWith("Client for slot ")) != n)
+                        throw new Exception("Choosing " + n + " slots did not create the corresponding client roster.");
+                }
+                foreach (string layout in new[] { "Rows", "Columns", "Grid" })
+                    buttonByName(layout + " layout").PerformClick();
+                for (int i = 1; i <= 3; i++) {
+                    if (client(i).Items.Count != 4 || monitor(i).Items.Count != 4)
+                        throw new Exception("Slot " + i + " does not offer all running clients and monitors.");
+                    client(i).SelectedIndex = i;
+                    monitor(i).SelectedIndex = i;
+                }
+                refresh();
+                if (selection.Current != null || !apply.Enabled)
+                    throw new Exception("Three independent clients must be applicable without selecting an Offhand main client.");
+                for (int i = 1; i <= 3; i++)
+                    if (client(i).SelectedIndex != i || monitor(i).SelectedIndex != i)
+                        throw new Exception("Window polling lost slot " + i + " in the three-monitor plan.");
+
+                var scene = (List<MultiboxMonitorMap.MapItem>)typeof(MultiboxMonitorMap).GetField("items", flags).GetValue(map);
+                for (int i = 1; i <= 3; i++)
+                    if (!scene.Any(item => item.Slot != null && item.Slot.Number == i &&
+                        item.MonitorIndex == i - 1 && item.Area.Width > 0 && item.Area.Height > 0))
+                        throw new Exception("Missing rendered monitor assignment for slot " + i + ".");
+                var preview = Environment.GetEnvironmentVariable("OFFHAND_MULTIBOX_PREVIEW");
+                if (!string.IsNullOrEmpty(preview)) {
+                    Application.DoEvents();
+                    LayoutAll(form);
+                    using (var bitmap = new Bitmap(planner.Width, planner.Height)) {
+                        planner.DrawToBitmap(bitmap, new Rectangle(Point.Empty, planner.Size));
+                        bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+
+                selection.Select(roster[1]);
+                refresh();
+                var mouseDown = typeof(MultiboxMonitorMap).GetMethod("OnMouseDown", flags);
+                var slotTwo = scene.Single(item => item.Slot != null && item.Slot.Number == 2).Area;
+                var displayThree = scene.Single(item => item.Slot == null && item.MonitorIndex == 2).Header;
+                foreach (var target in new[] { slotTwo, displayThree })
+                    mouseDown.Invoke(map, new object[] { new MouseEventArgs(MouseButtons.Left, 1,
+                        target.Left + target.Width / 2, target.Top + target.Height / 2, 0) });
+                refresh();
+                if (!selection.Current.SameWindow(roster[1]) || client(2).SelectedIndex != 2 || monitor(2).SelectedIndex != 3 || !apply.Enabled)
+                    throw new Exception("Selecting an unspanned Offhand client must preserve independent monitor assignments.");
+
+                roster[1] = new WoWClientWindow(2080, 4, new IntPtr(20), "Relaunched", "Wow");
+                refresh();
+                if (client(2).SelectedIndex != 0 || client(1).SelectedIndex != 1)
+                    throw new Exception("A reused window identity inherited a client binding or cleared unrelated clients.");
+                displays = displays.Take(2).ToList();
+                refresh();
+                if (monitor(3).Items.Count != 3 || monitor(3).SelectedIndex != 0 || monitor(1).SelectedIndex != 1)
+                    throw new Exception("Unplugging a monitor must clear its target while preserving connected targets.");
+
+                One<Button>(form, button => button.AccessibleName == "Setup tab").PerformClick();
+                Application.DoEvents();
+                if (Math.Abs(form.Width - original.Width) > 2)
+                    throw new Exception("Leaving the wide planner did not restore the original dashboard width.");
             }
-            Console.WriteLine("PASS: Multibox navigation, primary exclusion, monitor assignment, reassignment, window identity and unplug");
+            Console.WriteLine("PASS: native three-client planner, independent selection, layouts, mappings, refresh, unplug and dashboard width");
         }
 
         [STAThread]

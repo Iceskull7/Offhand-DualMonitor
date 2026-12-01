@@ -10,7 +10,7 @@ try {
   $compiler=Join-Path $env:WINDIR ('Microsoft.NET/'+$framework+'/v4.0.30319/csc.exe')
   $out=Join-Path $fixture $arch;New-Item -ItemType Directory -Path $out|Out-Null
   $exe=Join-Path $out flexible.exe
-  & $compiler /nologo /target:exe "/platform:$arch" /main:Offhand.Companion.FlexibleLayoutsTest "/out:$exe" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (Join-Path $root Companion/Source/Program.cs) (Join-Path $root Companion/Source/LayoutDocument.cs) (Join-Path $root Companion/Source/WorkspaceLayoutService.cs) (Join-Path $root Companion/Source/FlexibleWorkspaceEditor.cs) (Join-Path $PSScriptRoot CompanionFlexibleLayouts.cs)
+  & $compiler /nologo /target:exe "/platform:$arch" /main:Offhand.Companion.FlexibleLayoutsTest "/out:$exe" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1") (Join-Path $PSScriptRoot CompanionFlexibleLayouts.cs)
   if($LASTEXITCODE -ne 0){throw 'Flexible layout fixture compilation failed'}
   if($PreviewDirectory){New-Item -ItemType Directory -Path $PreviewDirectory -Force|Out-Null;& $exe $out (Join-Path ([IO.Path]::GetFullPath($PreviewDirectory)) ('flexible-'+$arch+'.png'))}else{& $exe $out}
   if($LASTEXITCODE -ne 0){throw ('Flexible layout fixture failed: '+$arch)}

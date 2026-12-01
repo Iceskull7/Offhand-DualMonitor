@@ -2,6 +2,12 @@
 
 Native Windows desktop companion application for the Offhand World of Warcraft add-on. See [Linux.md](Linux.md) for the current experimental Wine path and the native-Linux implementation boundary.
 
+## Multibox planner in the Iceskull7 fork
+
+Use the **Multibox** tab to arrange several WoW clients across monitors. For a single WoW window spanning several displays, use **Setup**. [Multibox guide](MULTIBOX.md)
+
+The fork keeps its planner UI in `Source/MultiboxDashboard.cs`, its monitor map in `Source/MultiboxMonitorMap.cs`, and its Windows placement and hover controls in `Source/MultiboxWindows.cs`. When integrating upstream changes, `production.rsp` lists the sources used by the production build and the Windows test fixtures.
+
 ## Choose one setup method
 
 Use only one window-placement method: Companion (recommended on Windows),

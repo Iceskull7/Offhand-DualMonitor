@@ -22,9 +22,16 @@ try {
         $fixtureArgs += $binary
         Write-Output ("Testing Companion {0}, SHA-256 {1}" -f [Diagnostics.FileVersionInfo]::GetVersionInfo($binary).FileVersion, (Get-FileHash -LiteralPath $binary).Hash)
     } else {
-        if (!$SourceDirectory) { $SourceDirectory = Join-Path $PSScriptRoot '../Companion/Source' }
-        $source = (Resolve-Path -LiteralPath $SourceDirectory).Path
-        $sources += @('Program.cs','LayoutDocument.cs','WorkspaceLayoutService.cs','FlexibleWorkspaceEditor.cs') | ForEach-Object { Join-Path $source $_ }
+        if ($SourceDirectory) {
+            # Released source snapshots before the Multibox partials contain four production files.
+            $names = @('Program.cs','LayoutDocument.cs','WorkspaceLayoutService.cs','FlexibleWorkspaceEditor.cs')
+            if (Test-Path -LiteralPath (Join-Path $SourceDirectory 'MultiboxDashboard.cs')) {
+                $names += 'MultiboxDashboard.cs','MultiboxMonitorMap.cs','MultiboxWindows.cs'
+            }
+            $sources += $names | ForEach-Object { (Get-Item -LiteralPath (Join-Path $SourceDirectory $_)).FullName }
+        } else {
+            $sources += & "$PSScriptRoot/../Companion/Get-ProductionSources.ps1"
+        }
     }
     & $compiler /nologo /target:exe /main:Offhand.Companion.ForeverRecoveryTest "/out:$testExe" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll @sources
     if ($LASTEXITCODE -ne 0) { throw 'Companion recovery fixture compilation failed' }

@@ -5,9 +5,11 @@ Download the ZIP and its checksum from the same [fork release](https://github.co
 Run `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell and compare the result with `checksums-sha256.txt`.
 
 1. Exit any running Offhand Companion from its tray menu. Extract the ZIP and start `Offhand.exe`.
-2. Start the WoW clients in windowed mode. Open **Multibox** and select the client to use for Offhand spanning. Use the usual Offhand setup to configure its span.
-3. Assign the other clients to monitors, select a layout and choose **Apply layout**. Enable **Remove Title Bars** before applying to hide their title bars. Use **Restore windows** to return those windows to their previous bounds and framing.
-4. **Hover to activate windows** is a Windows desktop setting. Changing it also affects windows outside WoW.
+2. Start your WoW clients in windowed mode. In **Multibox**, choose the number of slots. For three clients on three screens, choose **3**, then assign a different WoW window and monitor to each numbered slot. The map shows where each window will go.
+3. To put several clients on one monitor, assign their slots to that monitor and pick a layout. Select **Remove Title Bars** if you want borderless windows, then choose **Apply layout**. **Restore windows** returns the windows to their previous positions and framing.
+4. **Hover to activate windows** lets you focus a window by leaving the pointer over it. The slider sets the delay in milliseconds. The planner default is **30 ms**. This Windows setting applies to all applications.
+
+Use **Setup** for Offhand spanning and **Advanced** for the original workspace options. To include a currently spanned client in a Multibox layout, first use **Restore Window** in Setup.
 
 Use the fork releases page for Multibox updates. The Companion’s built-in update check follows the upstream Companion channel.
 

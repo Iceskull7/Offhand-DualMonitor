@@ -19,7 +19,7 @@ $allowed=@(
  'gdi32.dll!GetRgnBox','gdi32.dll!CreateRectRgn','gdi32.dll!CombineRgn','gdi32.dll!DeleteObject',
  'user32.dll!GetWindowRect','user32.dll!GetSystemMetrics','user32.dll!EnumDisplayDevices',
  'user32.dll!SetThreadDpiAwarenessContext',
- # Windows' per-user hover activation setting; exact SPI actions are checked below.
+ # Windows' per-user hover activation setting; tracking and delay SPI actions are checked below.
  'user32.dll!GetTracking','user32.dll!SetTracking',
  'wtsapi32.dll!WTSQuerySessionInformationW','wtsapi32.dll!WTSFreeMemory',
  'wtsapi32.dll!WTSRegisterSessionNotification','wtsapi32.dll!WTSUnRegisterSessionNotification'
@@ -55,12 +55,14 @@ $limited=[regex]::Matches($allSource,'NativeMethods\.OpenProcess\(\s*NativeMetho
 if($calls -ne 1 -or $limited -ne 1 -or $allProcessReferences -ne 2){throw 'Process-path query access changed and requires review.'}
 $constant=[regex]::Matches($allSource,'const\s+uint\s+PROCESS_QUERY_LIMITED_INFORMATION\s*=\s*0x1000\s*;').Count
 if($constant -ne 1){throw 'Process query access constant changed.'}
-# SystemParametersInfo exposes many unrelated desktop settings. Each wrapper has
-# exactly one reviewed call site besides its declaration.
+# SystemParametersInfo exposes many unrelated desktop settings. Each wrapper is
+# reviewed for tracking and timeout only, with one declaration and two call sites.
 $hoverRead=[regex]::Matches($allSource,'\bGetTracking\s*\(\s*0x1000\s*,\s*0\s*,\s*out\s+enabled\s*,\s*0\s*\)').Count
-$hoverWrite=[regex]::Matches($allSource,'\bSetTracking\s*\(\s*0x1001\s*,\s*0\s*,\s*new\s+IntPtr\(enabled\s*\?\s*1\s*:\s*0\)\s*,\s*0x0001\s*\|\s*0x0002\s*\)').Count
-if($hoverRead -ne 1 -or $hoverWrite -ne 1 -or
-   [regex]::Matches($allSource,'\b(?:GetTracking|SetTracking)\b').Count -ne 4){throw 'Windows hover setting access changed and requires review.'}
+$hoverWrite=[regex]::Matches($allSource,'\bSetTracking\s*\(\s*0x1001\s*,\s*0\s*,\s*new\s+UIntPtr\(enabled\s*\?\s*1u\s*:\s*0u\)\s*,\s*0x0001\s*\|\s*0x0002\s*\)').Count
+$delayRead=[regex]::Matches($allSource,'\bGetTracking\s*\(\s*0x2002\s*,\s*0\s*,\s*out\s+delay\s*,\s*0\s*\)').Count
+$delayWrite=[regex]::Matches($allSource,'\bSetTracking\s*\(\s*0x2003\s*,\s*0\s*,\s*new\s+UIntPtr\(delay\)\s*,\s*0x0001\s*\|\s*0x0002\s*\)').Count
+if($hoverRead -ne 1 -or $hoverWrite -ne 1 -or $delayRead -ne 1 -or $delayWrite -ne 1 -or
+   [regex]::Matches($allSource,'\b(?:GetTracking|SetTracking)\b').Count -ne 6){throw 'Windows hover setting access changed and requires review.'}
 if($found.Count -ne $allowed.Count -or @($found|Select-Object -Unique).Count -ne $allowed.Count){throw 'Native import surface changed and requires review.'}
 $receipt=[ordered]@{kind='bounded-source-interaction-audit';files=$files;excludedExperimentalSources=$excluded;nativeImports=$found.Count;
  processPathQuery='PROCESS_QUERY_LIMITED_INFORMATION, executable path only';

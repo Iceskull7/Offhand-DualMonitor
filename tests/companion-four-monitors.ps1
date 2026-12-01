@@ -7,7 +7,7 @@ $fixtureRoot = [IO.Path]::GetFullPath((Join-Path $temporaryBase ('Offhand-four-f
 New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
 try {
     $executable = Join-Path $fixtureRoot 'fixture.exe'
-    & $compiler /nologo /target:exe /main:Offhand.Companion.FourMonitorTest "/out:$executable" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (Join-Path $PSScriptRoot '..\Companion\Source\Program.cs') (Join-Path $PSScriptRoot '..\Companion\Source\LayoutDocument.cs') (Join-Path $PSScriptRoot '..\Companion\Source\WorkspaceLayoutService.cs') (Join-Path $PSScriptRoot '..\Companion\Source\FlexibleWorkspaceEditor.cs') (Join-Path $PSScriptRoot 'CompanionFourMonitors.cs')
+    & $compiler /nologo /target:exe /main:Offhand.Companion.FourMonitorTest "/out:$executable" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1") (Join-Path $PSScriptRoot 'CompanionFourMonitors.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Four-monitor fixture compilation failed.' }
     & $executable $fixtureRoot (Join-Path $PSScriptRoot "..")
     if ($LASTEXITCODE -ne 0) { throw 'Four-monitor checks failed.' }

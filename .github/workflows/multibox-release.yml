@@ -26,7 +26,15 @@ jobs:
         run: ./tests/companion-display-selection.ps1
       - name: Test multibox windows and dashboard
         shell: powershell
+        env:
+          OFFHAND_MULTIBOX_PREVIEW: ${{ runner.temp }}/multibox-planner.png
         run: ./tests/companion-multibox.ps1
+      - name: Save native Windows planner preview
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: multibox-planner-windows
+          path: ${{ runner.temp }}/multibox-planner.png
+          if-no-files-found: error
 
   release:
     needs: test
@@ -48,10 +56,16 @@ jobs:
           python scripts/package-multibox.py $env:GITHUB_REF_NAME $exe dist/multibox
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
 
+      - name: Retrieve tested Windows planner preview
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: multibox-planner-windows
+          path: dist/multibox
+
       - name: Publish fork release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          gh release create $tag "dist/multibox/Offhand-Companion-$tag.zip" dist/multibox/checksums-sha256.txt --verify-tag --title "Offhand Companion $tag" --notes-file Companion/MULTIBOX.md
+          gh release create $tag "dist/multibox/Offhand-Companion-$tag.zip" dist/multibox/checksums-sha256.txt dist/multibox/multibox-planner.png --verify-tag --title "Offhand Companion $tag" --notes-file Companion/MULTIBOX.md

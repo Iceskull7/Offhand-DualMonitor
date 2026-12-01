@@ -1,7 +1,5 @@
 $ErrorActionPreference='Stop'
-$root=Split-Path -Parent $PSScriptRoot
-$source=Join-Path $root 'Companion/Source'
-$files=@('Program.cs','LayoutDocument.cs','WorkspaceLayoutService.cs','FlexibleWorkspaceEditor.cs')|ForEach-Object{Join-Path $source $_}
+$files = & "$PSScriptRoot/../Companion/Get-ProductionSources.ps1"
 foreach($architecture in @('x64','x86')) {
     $binary=Join-Path ([IO.Path]::GetTempPath()) ('Offhand-notices-'+[guid]::NewGuid().ToString('N')+'.exe')
     try {

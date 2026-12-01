@@ -1,8 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$source = Join-Path $PSScriptRoot '..\Companion\Source'
-$files = 'Program.cs', 'LayoutDocument.cs', 'WorkspaceLayoutService.cs', 'FlexibleWorkspaceEditor.cs' |
-    ForEach-Object { Join-Path $source $_ }
+$files = & "$PSScriptRoot/../Companion/Get-ProductionSources.ps1"
 foreach ($architecture in 'x64', 'x86') {
     $output = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-rdp-test-' + [guid]::NewGuid().ToString('N') + '.exe')
     try {

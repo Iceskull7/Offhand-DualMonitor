@@ -12,8 +12,7 @@ if ($output.StartsWith($publicDirectory + [IO.Path]::DirectorySeparatorChar, [St
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $source = Join-Path $publicDirectory 'Source'
 $manifest = Join-Path $source 'app.manifest'
-$files = 'Program.cs', 'LayoutDocument.cs', 'WorkspaceLayoutService.cs', 'FlexibleWorkspaceEditor.cs' |
-    ForEach-Object { Join-Path $source $_ }
+$files = & "$PSScriptRoot/../Companion/Get-ProductionSources.ps1"
 New-Item -ItemType Directory -Path $output | Out-Null
 & (Join-Path $PSScriptRoot 'Test-CompanionInteractionBoundary.ps1') -OutputPath (Join-Path $output 'interaction-audit.json')
 $binary = Join-Path $output 'Offhand.exe'

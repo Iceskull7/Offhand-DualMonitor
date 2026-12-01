@@ -147,16 +147,9 @@ namespace Offhand.Companion
             Check(selection.Resolve(new[] { first, second, third }, true) == null, "Three identical titles cannot pick a target");
             selection.Select(second);
             var renamed = Client(200, 2, 60, "WoW - Main");
-            Check(selection.CanArrangeFollower(renamed, first), "A follower may be arranged with the chosen Offhand main client");
-            Check(!selection.CanArrangeFollower(second, renamed), "A renamed main window cannot become a follower");
-            Check(!selection.CanArrangeFollower(first, third), "A layout captured before switching the main is stale");
-            Check(!selection.CanArrangeFollower(Client(200, 4, 60, "WoW"), first), "A recycled main PID cannot approve follower movement");
-            Check(!selection.CanArrangeFollower(null, first) && !selection.CanArrangeFollower(second, null),
-                "Both layout roles require a window");
             Check(renamed.SameWindow(selection.Resolve(new[] { third, renamed, first }, true)),
                 "The chosen client survives reorder and title changes");
             Check(selection.Resolve(new[] { first }, true) == null, "Closing the chosen client never switches to the remaining client");
-            Check(!selection.CanArrangeFollower(second, first), "Closing the main client suspends follower movement");
 
             foreach (var replacement in new[] {
                 Client(201, 2, 60, "World of Warcraft"), // HWND in a different process

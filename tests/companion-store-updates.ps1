@@ -1,8 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-$root = Split-Path -Parent $PSScriptRoot
-$source = Join-Path $root 'Companion/Source'
-$files = @('Program.cs','LayoutDocument.cs','WorkspaceLayoutService.cs','FlexibleWorkspaceEditor.cs') | ForEach-Object { Join-Path $source $_ }
+$files = & "$PSScriptRoot/../Companion/Get-ProductionSources.ps1"
 foreach ($architecture in @('x64','x86')) {
 foreach ($mode in @('production','preview')) {
     $binary = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-store-updates-' + [guid]::NewGuid().ToString('N') + '.exe')

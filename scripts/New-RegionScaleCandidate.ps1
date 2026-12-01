@@ -15,7 +15,7 @@ $frozen=@{}
 foreach($name in @('Offhand.exe','Offhand-Companion.zip')){
     $path=Join-Path $public $name;$frozen[$path]=(Get-FileHash -LiteralPath $path).Hash
 }
-$inputs=@('Program.cs','LayoutDocument.cs','WorkspaceLayoutService.cs','FlexibleWorkspaceEditor.cs','app.manifest')
+$inputs = @((& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1") | ForEach-Object { [IO.Path]::GetFileName($_) }) + 'app.manifest'
 $hashes=[ordered]@{}
 foreach($name in $inputs){$hashes[$name]=(Get-FileHash -LiteralPath (Join-Path $public ('Source/'+$name))).Hash}
 New-Item -ItemType Directory -Path $output|Out-Null

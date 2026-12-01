@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Path $destination | Out-Null
 $runtime = Join-Path $destination 'Offhand-HDR-DPI-Test3'
 New-Item -ItemType Directory -Path $runtime | Out-Null
 $executable = Join-Path $runtime 'Offhand.exe'
-& $compiler /nologo /target:winexe /optimize+ /platform:anycpu /define:HDR_DPI_DIAGNOSTICS_TEST "/out:$executable" "/win32icon:$icon" "/win32manifest:$manifest" "/resource:$logo,Offhand.Companion.Resources.offhand-logo.png" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll $source
+& $compiler /nologo /target:winexe /optimize+ /platform:anycpu /define:HDR_DPI_DIAGNOSTICS_TEST "/out:$executable" "/win32icon:$icon" "/win32manifest:$manifest" "/resource:$logo,Offhand.Companion.Resources.offhand-logo.png" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/Get-ProductionSources.ps1")
 if ($LASTEXITCODE -ne 0) { throw 'Diagnostics candidate compilation failed' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($executable)
 if ($version.FileVersion -ne '2.1.2.2005' -or $version.FileDescription -notlike '*HDR DPI DIAGNOSTICS TEST 3*') {

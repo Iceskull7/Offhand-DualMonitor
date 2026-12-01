@@ -5,7 +5,7 @@ if (!$OutputDirectory) { $OutputDirectory = Join-Path $root ('dist/store-persist
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $exe = Join-Path $output 'StorePersistenceTest.exe'
-$sources = @('Program.cs','LayoutDocument.cs','WorkspaceLayoutService.cs','FlexibleWorkspaceEditor.cs') | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $root "Companion/Source/$_")) }
+$sources = & "$PSScriptRoot/../Companion/Get-ProductionSources.ps1"
 $testSource = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'CompanionStorePersistence.cs'))
 $manifest = [IO.Path]::GetFullPath((Join-Path $root 'Companion/Source/app.manifest'))
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
