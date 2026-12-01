@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'support/companion-fixture.ps1')
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'C# compiler unavailable' }
 $testExe = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-preferences-' + [guid]::NewGuid().ToString() + '.exe')
@@ -6,13 +7,11 @@ $layoutTestExe = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-layout-' + [guid
 try {
     & $compiler /nologo /target:exe /main:Offhand.Companion.PreferencesTest "/out:$testExe" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (Join-Path $PSScriptRoot '..\Companion\Source\Program.cs') (Join-Path $PSScriptRoot '..\Companion\Source\LayoutDocument.cs') (Join-Path $PSScriptRoot '..\Companion\Source\WorkspaceLayoutService.cs') (Join-Path $PSScriptRoot 'CompanionPreferences.cs') (Join-Path $PSScriptRoot 'CompanionClientExecutableFixture.cs') (Join-Path $PSScriptRoot '..\Companion\Source\FlexibleWorkspaceEditor.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Companion test compilation failed' }
-    & $testExe
-    if ($LASTEXITCODE -ne 0) { throw 'Companion preference test failed' }
+    Invoke-CompanionFixture 'Preferences' $testExe
 
     & $compiler /nologo /target:exe /main:Offhand.Companion.LayoutTest "/out:$layoutTestExe" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (Join-Path $PSScriptRoot '..\Companion\Source\Program.cs') (Join-Path $PSScriptRoot '..\Companion\Source\LayoutDocument.cs') (Join-Path $PSScriptRoot '..\Companion\Source\WorkspaceLayoutService.cs') (Join-Path $PSScriptRoot 'CompanionLayout.cs') (Join-Path $PSScriptRoot '..\Companion\Source\FlexibleWorkspaceEditor.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Companion layout test compilation failed' }
-    & $layoutTestExe
-    if ($LASTEXITCODE -ne 0) { throw 'Companion scaled-layout test failed' }
+    Invoke-CompanionFixture 'Dashboard scaled layout' $layoutTestExe
 
     $source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Companion\Source\Program.cs') -Raw
     $constructor = [regex]::Match(
@@ -230,6 +229,9 @@ try {
     Write-Output 'PASS: release ZIPs are portable and Linux guidance covers prefix/runner matching'
     Write-Output 'PASS: all shipped Companion executables use the consistent Offhand.exe name'
     Write-Output 'PASS: release packaging preserves and verifies one canonical Companion executable'
+} catch {
+    Write-CompanionFailure $_.Exception.Message
+    throw
 } finally {
     if (Test-Path -LiteralPath $testExe) { Remove-Item -LiteralPath $testExe }
     if (Test-Path -LiteralPath $layoutTestExe) { Remove-Item -LiteralPath $layoutTestExe }

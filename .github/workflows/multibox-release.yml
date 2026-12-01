@@ -3,12 +3,34 @@ name: Release Multibox Companion
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags:
       - 'multibox-*'
 
 jobs:
+  test:
+    if: github.repository == 'Iceskull7/Offhand-DualMonitor'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test native interaction boundary
+        shell: powershell
+        run: ./tests/companion-interaction-boundary.ps1
+      - name: Test client selection
+        shell: powershell
+        run: ./tests/companion-display-selection.ps1
+      - name: Test multibox windows and dashboard
+        shell: powershell
+        run: ./tests/companion-multibox.ps1
+
   release:
-    if: github.repository == 'Iceskull7/Offhand-DualMonitor' && github.ref_type == 'tag' && startsWith(github.ref_name, 'multibox-')
+    needs: test
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'multibox-')
     runs-on: windows-latest
     permissions:
       contents: write
@@ -16,14 +38,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Test client selection and multibox window management
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          ./tests/companion-interaction-boundary.ps1
-          ./tests/companion-display-selection.ps1
-          ./tests/companion-multibox.ps1
 
       - name: Build and verify portable archive
         shell: pwsh

@@ -1,4 +1,5 @@
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'support/companion-fixture.ps1')
 $root=Split-Path -Parent $PSScriptRoot
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $fixture=Join-Path $tempRoot ('Offhand-selection-'+[guid]::NewGuid().ToString('N'))
@@ -10,9 +11,11 @@ try {
   $exe=Join-Path $fixture ($arch+'.exe')
   & $compiler /nologo /target:exe "/platform:$arch" /main:Offhand.Companion.DisplaySelectionTest "/out:$exe" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (Join-Path $root Companion/Source/Program.cs) (Join-Path $root Companion/Source/LayoutDocument.cs) (Join-Path $root Companion/Source/WorkspaceLayoutService.cs) (Join-Path $root Companion/Source/FlexibleWorkspaceEditor.cs) (Join-Path $PSScriptRoot CompanionDisplaySelection.cs) (Join-Path $PSScriptRoot CompanionClientSelection.cs)
   if($LASTEXITCODE -ne 0){throw 'Display identity fixture compilation failed'}
-  & $exe
-  if($LASTEXITCODE -ne 0){throw ('Display identity fixture failed: '+$arch)}
+  Invoke-CompanionFixture "Display and client selection ($arch)" $exe
  }
+} catch {
+    Write-CompanionFailure $_.Exception.Message
+    throw
 } finally {
  $resolved=[IO.Path]::GetFullPath($fixture)
  if(-not $resolved.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $resolved) -notmatch '^Offhand-selection-[a-f0-9]{32}$'){throw 'Unexpected fixture cleanup path'}
