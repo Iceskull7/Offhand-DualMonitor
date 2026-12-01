@@ -4723,6 +4723,12 @@ namespace Offhand.Companion
             pinned = false;
         }
 
+        internal bool CanArrangeFollower(WoWClientWindow expectedMain, WoWClientWindow follower)
+        {
+            return Current != null && Current.SameWindow(expectedMain)
+                && follower != null && follower.Pid != Current.Pid;
+        }
+
         // Continue monitoring an already spanned window if another client is subsequently opened.
         internal void Pin() { ForgetCoARelaunch(); pinned = true; }
 
@@ -5234,7 +5240,7 @@ namespace Offhand.Companion
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -6081,12 +6087,17 @@ namespace Offhand.Companion
         private Button btnUseStandardLayout;
         private Panel configurationPanel, diagnosticsPanel, activityPanel;
         private TableLayoutPanel dashboardNavigation;
-        private Button setupTab, advancedTab;
-        private bool advancedPage;
+        private enum DashboardPage { Setup, Advanced, Multibox }
+        private Button setupTab, advancedTab, multiboxTab;
+        private DashboardPage dashboardPage;
+        private Label clientPickerLabel;
+        private TableLayoutPanel multiboxPanel;
+        private Control[] spanControls;
         private TutorialOverlay tutorialOverlay;
         private List<TutorialStep> tutorialSteps;
         private int tutorialIndex;
-        private bool tutorialRendering, tutorialPreviousPage;
+        private bool tutorialRendering;
+        private DashboardPage tutorialPreviousPage;
         private Point tutorialPreviousScroll;
         private Control tutorialPreviousFocus;
         private IButtonControl tutorialPreviousAccept;
@@ -8019,7 +8030,11 @@ namespace Offhand.Companion
                     if (tutorialOverlay != null) EndDashboardTutorial(!isExplicitExit);
                 }
             };
-            this.FormClosed += (s, e) => clientSelection.ForgetCoARelaunch();
+            this.FormClosed += (s, e) => {
+                clientSelection.ForgetCoARelaunch();
+                try { multiboxWindows.RestoreAll(); }
+                catch (Exception ex) { AddLog("Could not restore every secondary window: " + ex.Message); }
+            };
             this.ResumeLayout(false);
         }
 
@@ -8071,7 +8086,7 @@ namespace Offhand.Companion
         internal void StartDashboardTutorial()
         {
             if (tutorialOverlay != null || IsDisposed || uiInteractionPaused) return;
-            tutorialPreviousPage = advancedPage;
+            tutorialPreviousPage = dashboardPage;
             tutorialPreviousScroll = new Point(-dashboardScroll.AutoScrollPosition.X, -dashboardScroll.AutoScrollPosition.Y);
             tutorialPreviousFocus = ActiveControl;
             tutorialPreviousAccept = AcceptButton;
@@ -8121,7 +8136,7 @@ namespace Offhand.Companion
             if (trayIcon != null && trayIcon.ContextMenuStrip != null) trayIcon.ContextMenuStrip.Enabled = true;
             AcceptButton = tutorialPreviousAccept;
             foreach (var section in tutorialSections) SetDashboardSectionExpanded(section.Key,section.Value,false);
-            SelectDashboardPage(tutorialPreviousPage);
+            ShowDashboardPage(tutorialPreviousPage);
             dashboardScroll.AutoScrollPosition = tutorialPreviousScroll;
             overlay.Dispose();
             if (tutorialPreviousFocus != null && !tutorialPreviousFocus.IsDisposed && tutorialPreviousFocus.CanFocus) tutorialPreviousFocus.Focus();
@@ -8238,13 +8253,195 @@ namespace Offhand.Companion
             return row;
         }
 
+        private readonly MultiboxWindows multiboxWindows = new MultiboxWindows();
+        private TableLayoutPanel multiboxRows;
+        private ComboBox multiboxLayout;
+        private CheckBox multiboxTitles, multiboxHover;
+        private Label multiboxHint, multiboxResult;
+        private Button multiboxApply, multiboxRestore;
+        private List<MonitorSelection.Display> multiboxDisplays;
+        private readonly List<MultiboxRow> multiboxClients = new List<MultiboxRow>();
+
+        private sealed class MultiboxRow
+        {
+            internal WoWClientWindow Client;
+            internal Label Caption;
+            internal ComboBox Monitor;
+        }
+
+        private TableLayoutPanel CreateMultiboxPanel()
+        {
+            var panel = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(12), BackColor = cCard, ForeColor = cText, AccessibleName = "Multibox window layouts" };
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            var title = new Label { Text = "Secondary windows", AutoSize = true, ForeColor = cGold,
+                Font = new Font("Segoe UI", 10, FontStyle.Bold) };
+            multiboxHint = new Label { Dock = DockStyle.Fill, AutoSize = true, ForeColor = cText };
+            multiboxRows = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2,
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
+            multiboxRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+            multiboxRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+            multiboxLayout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Secondary window layout",
+                Anchor = AnchorStyles.Left, Width = 140 };
+            CompanionUi.StyleCombo(multiboxLayout);
+            foreach (MultiboxLayout layout in Enum.GetValues(typeof(MultiboxLayout))) multiboxLayout.Items.Add(layout);
+            multiboxLayout.SelectedItem = MultiboxLayout.Grid;
+            var options = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
+            options.Controls.Add(new Label { Text = "Layout", AutoSize = true, Anchor = AnchorStyles.Left });
+            options.Controls.Add(multiboxLayout);
+            multiboxTitles = new CheckBox { Text = "Remove Title Bars", AutoSize = true, Anchor = AnchorStyles.Left };
+            options.Controls.Add(multiboxTitles);
+            var apply = CreateButton("Apply layout", 0, 0, 170, 34, cBtnPrimaryBg, cGoldBright, cGold);
+            var restore = CreateButton("Restore windows", 0, 0, 170, 34, cBtnBg, cText, cBorder);
+            multiboxApply = apply;
+            multiboxRestore = restore;
+            apply.Enabled = restore.Enabled = false;
+            apply.Click += (s, e) => ApplyMultiboxLayout();
+            restore.Click += (s, e) => {
+                try { multiboxWindows.RestoreAll(); SetMultiboxResult("Restored secondary windows."); }
+                catch (Exception ex) { SetMultiboxResult("Restore failed: " + ex.Message); }
+                MultiboxClients();
+            };
+            var actions = DashboardButtonRow(new Control[] { apply, restore }, 34);
+            multiboxResult = new Label { AutoSize = true, Dock = DockStyle.Fill, UseMnemonic = false,
+                ForeColor = cGold, AccessibleName = "Window layout result" };
+            multiboxHover = new CheckBox { Text = "Hover to activate windows", AutoSize = true, AutoCheck = false };
+            multiboxHover.AccessibleDescription = "Windows setting for all applications. Takes effect immediately.";
+            multiboxHover.Click += (s, e) => {
+                try { MultiboxWindows.SetHover(!multiboxHover.Checked); }
+                catch (Exception ex) { SetMultiboxResult("Hover setting could not be changed: " + ex.Message); }
+                ReadMultiboxHover();
+            };
+            var hoverNote = new Label { Text = "Windows setting for all applications. Takes effect immediately.",
+                Dock = DockStyle.Fill, AutoSize = true, ForeColor = cMuted };
+            foreach (Control control in new Control[] { title, multiboxHint, multiboxRows, options, actions,
+                multiboxResult, multiboxHover, hoverNote }) {
+                panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                panel.Controls.Add(control, 0, panel.RowCount++);
+            }
+            return panel;
+        }
+
+        private void SetMultiboxResult(string message)
+        {
+            multiboxResult.Text = message;
+            AddLog(message);
+        }
+
+        private void ReadMultiboxHover()
+        {
+            try {
+                multiboxHover.Checked = MultiboxWindows.ReadHover();
+                multiboxHover.Enabled = true;
+            }
+            catch (Exception ex) {
+                multiboxHover.Enabled = false;
+                SetMultiboxResult("Windows hover setting unavailable: " + ex.Message);
+            }
+        }
+
+        private void RefreshMultiboxRows(List<WoWClientWindow> clients, WoWClientWindow primary)
+        {
+            var others = clients.FindAll(client => !client.SameWindow(primary));
+            bool sameDisplays = MonitorSelection.SameDisplays(multiboxDisplays, uiDisplays);
+            bool sameClients = others.Count == multiboxClients.Count;
+            for (int i = 0; sameClients && i < others.Count; i++)
+                sameClients = others[i].SameWindow(multiboxClients[i].Client);
+            if (!sameDisplays || !sameClients) {
+                var old = new List<MultiboxRow>(multiboxClients);
+                multiboxRows.SuspendLayout();
+                try {
+                    multiboxRows.Controls.Clear();
+                    multiboxRows.RowStyles.Clear();
+                    multiboxRows.RowCount = 0;
+                    multiboxClients.Clear();
+                    multiboxDisplays = uiDisplays;
+                    foreach (var client in others) {
+                        var display = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill,
+                            AccessibleName = "Target monitor for PID " + client.Pid, DropDownWidth = 350 };
+                        CompanionUi.StyleCombo(display);
+                        display.Items.Add("Keep current position");
+                        for (int i = 0; i < multiboxDisplays.Count; i++)
+                            display.Items.Add(FormatMainhandDropDownLabel(multiboxDisplays[i], i));
+                        var previous = old.Find(row => client.SameWindow(row.Client));
+                        display.SelectedIndex = sameDisplays && previous != null ? previous.Monitor.SelectedIndex : 0;
+                        display.SelectedIndexChanged += (s, e) => UpdateMultiboxActions();
+                        var label = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, UseMnemonic = false,
+                            TextAlign = ContentAlignment.MiddleLeft, ForeColor = cText };
+                        int rowIndex = multiboxRows.RowCount++;
+                        multiboxRows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                        multiboxRows.Controls.Add(label, 0, rowIndex);
+                        multiboxRows.Controls.Add(display, 1, rowIndex);
+                        multiboxClients.Add(new MultiboxRow { Client = client, Caption = label, Monitor = display });
+                    }
+                    foreach (var row in old) {
+                        row.Monitor.Dispose();
+                        row.Caption.Dispose();
+                    }
+                }
+                finally { multiboxRows.ResumeLayout(true); }
+            }
+            for (int i = 0; i < others.Count; ++i) {
+                var row = multiboxClients[i];
+                row.Client = others[i];
+                string caption = row.Client.ToString();
+                if (row.Caption.Text != caption) {
+                    row.Caption.Text = caption;
+                    uiToolTips.SetToolTip(row.Caption, caption);
+                }
+            }
+            multiboxHint.Text = remoteState != RemoteDesktop.State.Local ? "Window layouts require a local Windows session."
+                : primary == null ? "Choose the Offhand main client above before arranging other windows."
+                : others.Count == 0 ? "Open another WoW client to assign it to a monitor."
+                : "Choose a monitor for each secondary window you want to arrange.";
+            UpdateMultiboxActions();
+            multiboxRestore.Enabled = clients.Exists(client => multiboxWindows.HasChanges(client));
+        }
+
+        private void UpdateMultiboxActions()
+        {
+            multiboxApply.Enabled = remoteState == RemoteDesktop.State.Local && MultiboxPrimary != null &&
+                multiboxClients.Exists(row => row.Monitor.SelectedIndex > 0);
+        }
+
+        private void ApplyMultiboxLayout()
+        {
+            var primary = MultiboxPrimary;
+            var monitors = multiboxDisplays;
+            var layout = (MultiboxLayout)multiboxLayout.SelectedItem;
+            int placed = 0;
+            try {
+                if (primary == null || RemoteDesktop.Read() != RemoteDesktop.State.Local)
+                    throw new InvalidOperationException("Select the Offhand main client in a local Windows session.");
+                if (!MonitorSelection.SameDisplays(monitors, ReadDisplays()))
+                    throw new InvalidOperationException("The displays changed. Review monitor assignments and try again.");
+                for (int i = 0; i < monitors.Count; ++i) {
+                    var assigned = multiboxClients.FindAll(row => row.Monitor.SelectedIndex == i + 1);
+                    if (assigned.Count == 0) continue;
+                    var slots = MultiboxWindows.Slots(monitors[i].WorkArea, assigned.Count, layout);
+                    for (int n = 0; n < assigned.Count; ++n) {
+                        var client = assigned[n].Client;
+                        if (!CanArrangeMultiboxClient(primary, client))
+                            throw new InvalidOperationException("A selected WoW window changed. Review the client list.");
+                        multiboxWindows.Apply(primary, client, slots[n], multiboxTitles.Checked);
+                        placed++;
+                    }
+                }
+                SetMultiboxResult(string.Format("Arranged {0} secondary window(s).", placed));
+            }
+            catch (Exception ex) {
+                SetMultiboxResult(string.Format("Layout stopped after {0} window(s): {1}", placed, ex.Message));
+            }
+            MultiboxClients();
+        }
+
         private TableLayoutPanel CreateClientPicker()
         {
             var row = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, Padding = Padding.Empty, BackColor = cBg };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            var label = new Label { Text = "WoW client", ForeColor = cText, AutoSize = true,
+            clientPickerLabel = new Label { Text = "WoW client", ForeColor = cText, AutoSize = true,
                 Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) };
             cmbWowClient = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill,
                 AccessibleName = "WoW client", Margin = Padding.Empty, MaxDropDownItems = 12 };
@@ -8262,13 +8459,15 @@ namespace Offhand.Companion
                 SelectClient(choice);
             };
             uiToolTips.SetToolTip(cmbWowClient, "Select the running WoW window for Span and Restore. The PID identifies its process in Task Manager.");
-            row.Controls.Add(label, 0, 0);
+            row.Controls.Add(clientPickerLabel, 0, 0);
             row.Controls.Add(cmbWowClient, 1, 0);
             return row;
         }
 
         private void RefreshClientPicker(List<WoWClientWindow> choices, WoWClientWindow selected)
         {
+            if (dashboardPage == DashboardPage.Multibox)
+                RefreshMultiboxRows(choices, selected);
             if (numDelaySpan != null && !appSettings.ContainsKey("DelaySpan"))
             {
                 decimal initial = CompanionTiming.AutoSpanDelay(selected == null ? null : selected.ProcessName, null);
@@ -8322,27 +8521,30 @@ namespace Offhand.Companion
             configurationPanel = config;
             diagnosticsPanel = diagnostics;
             activityPanel = log;
-            dashboardNavigation = new TableLayoutPanel { Height = 32, ColumnCount = 2, RowCount = 1,
+            dashboardNavigation = new TableLayoutPanel { Height = 32, ColumnCount = 3, RowCount = 1,
                 Margin = Padding.Empty, Padding = Padding.Empty, BackColor = cBg, AccessibleName = "Companion navigation",
                 AccessibleRole = AccessibleRole.PageTabList };
-            dashboardNavigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            dashboardNavigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            foreach (DashboardPage page in Enum.GetValues(typeof(DashboardPage)))
+                dashboardNavigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
             dashboardNavigation.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             setupTab = CreateButton("Setup", 0, 0, 220, 32, cBtnBg, cText, cBorder);
             advancedTab = CreateButton("Advanced", 0, 0, 220, 32, cBtnBg, cText, cBorder);
-            setupTab.Dock = advancedTab.Dock = DockStyle.Fill;
-            setupTab.Margin = new Padding(0, 0, 6, 0);
-            advancedTab.Margin = new Padding(6, 0, 0, 0);
-            setupTab.AccessibleRole = advancedTab.AccessibleRole = AccessibleRole.PageTab;
-            setupTab.Click += (sender, args) => SelectDashboardPage(false);
-            advancedTab.Click += (sender, args) => SelectDashboardPage(true);
-            foreach (Button tab in new[] { setupTab, advancedTab }) {
+            multiboxTab = CreateButton("Multibox", 0, 0, 160, 32, cBtnBg, cText, cBorder);
+            var tabs = new[] { setupTab, advancedTab, multiboxTab };
+            for (int i = 0; i < tabs.Length; ++i) {
+                Button tab = tabs[i];
+                DashboardPage page = (DashboardPage)i;
+                tab.Dock = DockStyle.Fill;
+                tab.Margin = new Padding(i * 2, 0, (tabs.Length - 1 - i) * 2, 0);
+                tab.AccessibleRole = AccessibleRole.PageTab;
+                tab.Click += (sender, args) => ShowDashboardPage(page);
+                dashboardNavigation.Controls.Add(tab, i, 0);
                 tab.FlatAppearance.BorderSize = 1;
                 tab.FlatAppearance.BorderColor = Color.FromArgb(43, 43, 49);
                 tab.FlatAppearance.MouseOverBackColor = Color.FromArgb(24, 24, 28);
                 tab.FlatAppearance.MouseDownBackColor = Color.FromArgb(29, 29, 33);
                 tab.Paint += (sender, args) => {
-                    if ((tab == advancedTab) != advancedPage) return;
+                    if (page != dashboardPage) return;
                     float scale = btnSpanNow.Height / (float)DashboardActionHeight;
                     using (var pen = new Pen(cGold, Math.Max(2, 2 * scale)))
                         args.Graphics.DrawLine(pen, 0, tab.Height - pen.Width / 2, tab.Width, tab.Height - pen.Width / 2);
@@ -8353,14 +8555,13 @@ namespace Offhand.Companion
                 };
                 tab.KeyDown += (sender, args) => {
                     if (args.KeyCode != Keys.Left && args.KeyCode != Keys.Right && args.KeyCode != Keys.Home && args.KeyCode != Keys.End) return;
-                    bool selectAdvanced = args.KeyCode == Keys.Right || args.KeyCode == Keys.End;
-                    SelectDashboardPage(selectAdvanced);
-                    (selectAdvanced ? advancedTab : setupTab).Focus();
+                    int next = args.KeyCode == Keys.Home ? 0 : args.KeyCode == Keys.End ? tabs.Length - 1
+                        : Math.Max(0, Math.Min(tabs.Length - 1, (int)page + (args.KeyCode == Keys.Right ? 1 : -1)));
+                    ShowDashboardPage((DashboardPage)next);
+                    tabs[next].Focus();
                     args.Handled = args.SuppressKeyPress = true;
                 };
             }
-            dashboardNavigation.Controls.Add(setupTab, 0, 0);
-            dashboardNavigation.Controls.Add(advancedTab, 1, 0);
             dashboardScroll = new DashboardViewport { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16, 10, 16, 6), BackColor = cBg };
             dashboardStack = new DashboardStack { Location = new Point(16, 10), AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = 0,
@@ -8388,7 +8589,9 @@ namespace Offhand.Companion
                 btnSpanNow.Select();
             };
             layoutNotice.Controls.AddRange(new Control[] { lblLayoutNoticeHeading, lblLayoutNotice, btnDismissLayoutNotice });
-            foreach (Control item in new Control[] { header, dashboardNavigation, CreateClientPicker(), actionRow, layoutNotice, spanExpectation, status, config, advanced, diagnostics, log })
+            spanControls = new Control[] { actionRow, spanExpectation, status };
+            multiboxPanel = CreateMultiboxPanel();
+            foreach (Control item in new Control[] { header, dashboardNavigation, CreateClientPicker(), multiboxPanel, actionRow, layoutNotice, spanExpectation, status, config, advanced, diagnostics, log })
             {
                 item.Dock = DockStyle.Top;
                 item.Margin = new Padding(0, 0, 0, 10);
@@ -8441,13 +8644,26 @@ namespace Offhand.Companion
 
         internal void SelectDashboardPage(bool showAdvanced)
         {
+            ShowDashboardPage(showAdvanced ? DashboardPage.Advanced : DashboardPage.Setup);
+        }
+
+        private void ShowDashboardPage(DashboardPage page)
+        {
             if (dashboardScroll == null) return;
             dashboardScroll.SuspendLayout();
             dashboardStack.SuspendLayout();
             try {
-                advancedPage = showAdvanced;
-                configurationPanel.Visible = !showAdvanced;
-                advancedPanel.Visible = diagnosticsPanel.Visible = activityPanel.Visible = showAdvanced;
+                dashboardPage = page;
+                bool multibox = page == DashboardPage.Multibox;
+                foreach (var control in spanControls) control.Visible = !multibox;
+                configurationPanel.Visible = page == DashboardPage.Setup;
+                advancedPanel.Visible = diagnosticsPanel.Visible = activityPanel.Visible = page == DashboardPage.Advanced;
+                multiboxPanel.Visible = multibox;
+                clientPickerLabel.Text = cmbWowClient.AccessibleName = multibox ? "Offhand main client" : "WoW client";
+                if (multibox) {
+                    MultiboxClients();
+                    ReadMultiboxHover();
+                }
                 UpdateDashboardNavigation();
                 dashboardScroll.AutoScrollPosition = Point.Empty;
             }
@@ -8463,15 +8679,17 @@ namespace Offhand.Companion
         {
             if (setupTab == null) return;
             bool custom = IsCustomSelection();
-            advancedTab.Text = custom ? "Advanced · Custom layout saved" : "Advanced";
-            foreach (Button tab in new[] { setupTab, advancedTab }) {
-                bool selected = (tab == advancedTab) == advancedPage;
+            advancedTab.Text = custom ? "Advanced · Custom" : "Advanced";
+            foreach (Button tab in new[] { setupTab, advancedTab, multiboxTab }) {
+                bool selected = tab == (dashboardPage == DashboardPage.Multibox ? multiboxTab :
+                    dashboardPage == DashboardPage.Advanced ? advancedTab : setupTab);
                 tab.BackColor = cBg;
                 tab.ForeColor = selected ? cText : cMuted;
                 tab.Invalidate();
-                tab.AccessibleName = tab == setupTab ? "Setup tab" : "Advanced tab";
+                tab.AccessibleName = tab == setupTab ? "Setup tab" : tab == advancedTab ? "Advanced tab" : "Multibox tab";
                 tab.AccessibleDescription = (selected ? "Selected. " : "") + (tab == advancedTab
                     ? "Workspace layouts, profiles, automatic spanning, diagnostics and activity log. " + (custom ? "Custom layout saved." : "")
+                    : tab == multiboxTab ? "Choose an Offhand main client and arrange secondary windows on your displays."
                     : "Display selection and setup guidance. Switching tabs does not change your saved layout.");
             }
         }
@@ -9841,9 +10059,44 @@ namespace Offhand.Companion
                 selected = clientSelection.FollowCoARelaunch(clients, processCount);
                 if (selected != null) AddLog("Detected a new launch of the restored CoA client: " + selected + ".");
             }
+            if (!RestoreFollowerBeforePromotion(selected, false))
+            {
+                coaDisplayAction = null;
+                clientSelection.Select(null);
+                selected = null;
+            }
             knownClients = clients;
             RefreshClientPicker(clients, selected);
             return clients;
+        }
+
+        private List<WoWClientWindow> MultiboxClients()
+        {
+            bool any;
+            return RefreshClientSelection(out any);
+        }
+
+        private WoWClientWindow MultiboxPrimary { get { return clientSelection.Current; } }
+
+        private bool CanArrangeMultiboxClient(WoWClientWindow primary, WoWClientWindow secondary)
+        {
+            // MultiboxWindows.Apply reopens both exact windows before moving anything.
+            return clientSelection.CanArrangeFollower(primary, secondary);
+        }
+
+        private bool RestoreFollowerBeforePromotion(WoWClientWindow client, bool showError)
+        {
+            if (!multiboxWindows.HasChanges(client)) return true;
+            // A subsequent Offhand span must capture the client's own placement.
+            try { multiboxWindows.Restore(client); return true; }
+            catch (Exception ex)
+            {
+                string message = "Could not restore the Multibox window before selecting it as the Offhand main client: " + ex.Message;
+                AddLog(message);
+                if (showError)
+                    MessageBox.Show(this, message, "Offhand main client", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
         }
 
         private void SelectClient(WoWClientWindow choice)
@@ -9859,7 +10112,12 @@ namespace Offhand.Companion
                 return;
             }
             var live = choice == null ? null : clients.Find(choice.SameWindow);
-            if (choice != null && live == null) AddLog("The chosen WoW window has closed or changed. Select a running client again.");
+            if (choice != null && live == null)
+            {
+                AddLog("The chosen WoW window has closed or changed. Select a running client again.");
+                return;
+            }
+            if (!RestoreFollowerBeforePromotion(live, true)) return;
             if (coaDisplayAction != null && !coaDisplayAction.Owner.SameWindow(live)) coaDisplayAction = null;
             clientSelection.Select(live);
             RefreshClientPicker(clients, live);

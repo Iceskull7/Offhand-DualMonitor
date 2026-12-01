@@ -1,0 +1,43 @@
+name: Release Multibox Companion
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'multibox-*'
+
+jobs:
+  release:
+    if: github.repository == 'Iceskull7/Offhand-DualMonitor' && github.ref_type == 'tag' && startsWith(github.ref_name, 'multibox-')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test client selection and multibox window management
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tests/companion-interaction-boundary.ps1
+          ./tests/companion-display-selection.ps1
+          ./tests/companion-multibox.ps1
+
+      - name: Build and verify portable archive
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP Offhand.exe
+          ./Companion/build.bat $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Companion build failed' }
+          python scripts/package-multibox.py $env:GITHUB_REF_NAME $exe dist/multibox
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+
+      - name: Publish fork release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag "dist/multibox/Offhand-Companion-$tag.zip" dist/multibox/checksums-sha256.txt --verify-tag --title "Offhand Companion $tag" --notes-file Companion/MULTIBOX.md

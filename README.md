@@ -12,6 +12,8 @@
   [![Portable, Linux, and manual options](https://img.shields.io/badge/Companion-Portable_%26_manual_options-181717?style=for-the-badge&logo=github)](https://offhandwow.com/companion.html)
 </div>
 
+**Multibox Companion for Windows (Iceskull7 fork).** Choose the main Offhand client and arrange your other WoW windows by monitor from the **Multibox** tab. [Setup guide](Companion/MULTIBOX.md) | [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases)
+
 In Beta 46, open **Addon Tools > Find Addon Windows** to find eligible addon windows on Retail, Classic, and Forever. You can place a fixed alert on either screen or use **Remember a Window** to save a movable window on Offhand. Type `/offhand whatsnew` for the in-game guide. [Changelog](CHANGELOG.md)
 
 ---

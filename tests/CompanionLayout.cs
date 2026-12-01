@@ -392,18 +392,18 @@ namespace Offhand.Companion
                 throw new Exception("Primary actions must share an equal-width aligned row.");
             var setup=One<Button>(form,button=>button.AccessibleName=="Setup tab");
             var advanced=One<Button>(form,button=>button.AccessibleName=="Advanced tab");
-            Rectangle left=BoundsInside(setup,form),right=BoundsInside(advanced,form);
+            var multibox=One<Button>(form,button=>button.AccessibleName=="Multibox tab");
+            Rectangle left=BoundsInside(setup,form),middle=BoundsInside(advanced,form),right=BoundsInside(multibox,form);
             Rectangle spanBounds=BoundsInside(span,form),restoreBounds=BoundsInside(restore,form);
-            if(Math.Abs(left.Width-right.Width)>1 || left.Left!=spanBounds.Left || right.Right!=restoreBounds.Right ||
-                Math.Abs(left.Right-spanBounds.Right)>1 || Math.Abs(right.Left-restoreBounds.Left)>1 ||
-                Math.Abs((setup.Left+advanced.Right)-setup.Parent.ClientSize.Width)>1 ||
+            if(Math.Abs(left.Width-right.Width)>2 || Math.Abs(left.Width-middle.Width)>2 ||
+                left.Left!=spanBounds.Left || right.Right!=restoreBounds.Right || left.Right>=middle.Left || middle.Right>=right.Left ||
                 setup.Font.Size!=advanced.Font.Size || setup.Font.Style!=advanced.Font.Style)
-                throw new Exception("Tabs/actions must share a centered, symmetric two-column grid and matching tab weight.");
+                throw new Exception("Three evenly spaced navigation tabs must share the action row's outer edges.");
             if(!span.Font.Bold || restore.Font.Bold || span.FlatAppearance.BorderColor==restore.FlatAppearance.BorderColor)
                 throw new Exception("Span must retain primary styling within the balanced action row.");
             if(Math.Abs(setup.Height-span.Height*32f/44f)>2 || setup.Height!=advanced.Height)
                 throw new Exception("Navigation must retain its smaller 32px height relative to 44px actions after scaling.");
-            foreach(var tab in new[]{setup,advanced})
+            foreach(var tab in new[]{setup,advanced,multibox})
                 if(TextRenderer.MeasureText(tab.Text,tab.Font).Height+4>tab.Height)
                     throw new Exception("Reduced tab height clips its unchanged text.");
             if(Descendants(form).OfType<Label>().Any(label=>label.AccessibleName=="Span guidance" || label.AccessibleName=="Restore guidance") ||
@@ -458,6 +458,7 @@ namespace Offhand.Companion
             var viewport = form.Controls.OfType<Panel>().Single(panel => panel.AutoScroll);
             var stack = viewport.Controls.OfType<TableLayoutPanel>().Single();
             var setup = One<Button>(form, button => button.AccessibleName == "Setup tab");
+            var multibox = One<Button>(form, button => button.AccessibleName == "Multibox tab");
             var advancedTab = One<Button>(form, button => button.AccessibleName == "Advanced tab");
             if (setup.FlatAppearance.BorderSize != 1 || advancedTab.FlatAppearance.BorderSize != 1 ||
                 setup.FlatAppearance.BorderColor != Color.FromArgb(43,43,49) ||
@@ -482,7 +483,7 @@ namespace Offhand.Companion
                         throw new Exception("Troubleshooting content escaped the Advanced page.");
                 }
                 CheckActionGuidance(form);
-                foreach (Button tab in new[] { setup, advancedTab })
+                foreach (Button tab in new[] { setup, advancedTab, multibox })
                     if (TextRenderer.MeasureText(tab.Text, tab.Font).Width + 8 > tab.Width)
                         throw new Exception("Navigation text is clipped at " + factor + "x.");
             }
@@ -494,10 +495,23 @@ namespace Offhand.Companion
                 if (!keyPreview.IsInputKey) throw new Exception("Tab navigation key was treated as focus traversal: " + key);
                 var input = new KeyEventArgs(key);
                 keyDown.Invoke(setup, new object[] { input });
-                bool shouldSelectAdvanced = key == Keys.Right || key == Keys.End;
+                bool shouldSelectAdvanced = key == Keys.Right;
                 if (!input.Handled || !input.SuppressKeyPress ||
-                    advancedTab.AccessibleDescription.StartsWith("Selected.") != shouldSelectAdvanced)
+                    advancedTab.AccessibleDescription.StartsWith("Selected.") != shouldSelectAdvanced ||
+                    multibox.AccessibleDescription.StartsWith("Selected.") != (key == Keys.End))
                     throw new Exception("Navigation keyboard handler lost its page selection: " + key);
+                if (key == Keys.End) {
+                    var primaryPicker = One<ComboBox>(form, combo => combo.AccessibleName == "Offhand main client");
+                    var layout = One<ComboBox>(form, combo => combo.AccessibleName == "Secondary window layout");
+                    var windowPanel = One<TableLayoutPanel>(form, table => table.AccessibleName == "Multibox window layouts");
+                    var removeTitles = One<CheckBox>(windowPanel, box => box.Text == "Remove Title Bars");
+                    var hover = One<CheckBox>(windowPanel, box => box.Text == "Hover to activate windows");
+                    LayoutAll(form);
+                    if (layout.Items.Count != 3 || removeTitles.Checked || hover.AutoCheck ||
+                        primaryPicker.Parent == null || stack.GetRowHeights()[stack.GetRow(windowPanel)] == 0 ||
+                        stack.GetRowHeights()[stack.GetRow(config)] != 0 || stack.GetRowHeights()[stack.GetRow(advanced)] != 0)
+                        throw new Exception("Multibox must expose one main-client picker, its own layout choices and explicit window actions.");
+                }
             }
             if (settings.Count != before.Count || before.Any(pair => !settings.ContainsKey(pair.Key) || settings[pair.Key] != pair.Value))
                 throw new Exception("Tab navigation changed existing saved preferences.");
@@ -661,7 +675,7 @@ namespace Offhand.Companion
                         textSize.Width + workspaceLayout.Padding.Horizontal + 8 > workspaceLayout.Width ||
                         textSize.Height + workspaceLayout.Padding.Vertical > workspaceLayout.Height ||
                         config.Height != standardHeight || standard.Enabled != custom
-                        || One<Button>(form, button => button.AccessibleName == "Advanced tab").Text.Contains("Custom layout saved") != custom || form.Bounds != savedBounds)
+                        || One<Button>(form, button => button.AccessibleName == "Advanced tab").Text.Contains("· Custom") != custom || form.Bounds != savedBounds)
                         throw new Exception("The custom state/reset action is wrong or clipped at " + factor + "x.");
                     form.SelectDashboardPage(false);
                     LayoutAll(form);
@@ -986,6 +1000,61 @@ namespace Offhand.Companion
             Console.WriteLine("PASS: disposing an active dashboard stops polling and ignores late ticks, resume requests and Activity Log updates");
         }
 
+        private static void CheckMultiboxPage()
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            using (var form = new CompanionForm())
+            {
+                form.CreateControl();
+                var type = typeof(CompanionForm);
+                var tab = One<Button>(form, button => button.AccessibleName == "Multibox tab");
+                typeof(Button).GetMethod("OnClick", flags).Invoke(tab, new object[] { EventArgs.Empty });
+                One<ComboBox>(form, combo => combo.AccessibleName == "Offhand main client");
+                var layout = One<ComboBox>(form, combo => combo.AccessibleName == "Secondary window layout");
+                var apply = One<Button>(form, button => button.Text == "Apply layout");
+                if (!tab.AccessibleDescription.StartsWith("Selected.") ||
+                    !layout.Items.Cast<MultiboxLayout>().SequenceEqual(new[] { MultiboxLayout.Grid, MultiboxLayout.Rows, MultiboxLayout.Columns }))
+                    throw new Exception("Multibox navigation or layout selection failed.");
+
+                var primary = new WoWClientWindow(100, 1, new IntPtr(10), "Main", "Wow");
+                var follower = new WoWClientWindow(200, 2, new IntPtr(20), "Secondary", "Wow");
+                var roster = new List<WoWClientWindow> { primary, follower };
+                var displays = new List<MonitorSelection.Display> {
+                    new MonitorSelection.Display { DeviceName = "DISPLAY1", Bounds = new Rectangle(0,0,800,600), Primary = true },
+                    new MonitorSelection.Display { DeviceName = "DISPLAY2", Bounds = new Rectangle(-1024,0,1024,768) }
+                };
+                type.GetField("remoteState", flags).SetValue(form, RemoteDesktop.State.Local);
+                type.GetField("uiDisplays", flags).SetValue(form, displays);
+                var selection = (WoWClientSelection)type.GetField("clientSelection", flags).GetValue(form);
+                selection.Select(primary);
+                var refresh = type.GetMethod("RefreshMultiboxRows", flags);
+                refresh.Invoke(form, new object[] { roster, primary });
+                if (Descendants(form).OfType<ComboBox>().Any(combo => combo.AccessibleName == "Target monitor for PID 100"))
+                    throw new Exception("The primary client appeared among secondary assignments.");
+                Func<ComboBox> monitor = () => One<ComboBox>(form, combo => combo.AccessibleName == "Target monitor for PID 200");
+                if (monitor().Items.Count != 3 || monitor().SelectedIndex != 0 || apply.Enabled)
+                    throw new Exception("Unassigned clients must keep their placement.");
+                monitor().SelectedIndex = 1;
+                monitor().SelectedIndex = 2;
+                refresh.Invoke(form, new object[] { roster, primary });
+                if (monitor().SelectedIndex != 2 || !apply.Enabled)
+                    throw new Exception("Reassigning the secondary's monitor was lost on refresh.");
+                monitor().SelectedIndex = 0;
+                if (apply.Enabled) throw new Exception("Apply stayed enabled with no monitor assignments.");
+                monitor().SelectedIndex = 1;
+                roster[1] = new WoWClientWindow(200, 3, new IntPtr(20), "Relaunched", "Wow");
+                refresh.Invoke(form, new object[] { roster, primary });
+                if (monitor().SelectedIndex != 0 || apply.Enabled)
+                    throw new Exception("A relaunched client inherited another window's assignment.");
+                monitor().SelectedIndex = 2;
+                type.GetField("uiDisplays", flags).SetValue(form, displays.Take(1).ToList());
+                refresh.Invoke(form, new object[] { roster, primary });
+                if (monitor().Items.Count != 2 || monitor().SelectedIndex != 0 || apply.Enabled)
+                    throw new Exception("A disconnected display left a stale assignment.");
+            }
+            Console.WriteLine("PASS: Multibox navigation, primary exclusion, monitor assignment, reassignment, window identity and unplug");
+        }
+
         [STAThread]
         internal static int Main(string[] options)
         {
@@ -1008,6 +1077,7 @@ namespace Offhand.Companion
                 typeof(CompanionForm).GetField(field, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
                     .SetValue(null, isolated);
             AppDomain.CurrentDomain.ProcessExit += (sender, args) => { if (System.IO.File.Exists(isolated)) System.IO.File.Delete(isolated); };
+            if (options.Length == 1 && options[0] == "--multibox") { CheckMultiboxPage(); return; }
             CheckDashboardTrayMenuDisposal();
             CheckDisposedPolling();
             if (options.Length == 1 && options[0] == "--disposed-polling") return;

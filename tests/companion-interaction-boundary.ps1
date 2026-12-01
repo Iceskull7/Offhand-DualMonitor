@@ -6,7 +6,7 @@ $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $fixture=Join-Path $tempRoot ('Offhand-interaction-boundary-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture|Out-Null
 try {
- Copy-Item -LiteralPath (Join-Path $root Companion/Source/LayoutDocument.cs) -Destination $fixture
+ Get-ChildItem -LiteralPath (Join-Path $root Companion/Source) -Filter '*.cs' -File | Copy-Item -Destination $fixture
  $source=[IO.File]::ReadAllText((Join-Path $root Companion/Source/Program.cs))
  $path=Join-Path $fixture Program.cs
  $checks=0
@@ -28,6 +28,13 @@ try {
  Reject ($source+"`n[DllImport(`"kernel32.dll`")] private static extern void NewUnreviewedExport();") 'Unreviewed native import';$checks++
  Reject ($source+"`n[DllImport(`"kernel32.dll`")] unrecognized-declaration") 'Unrecognized native import';$checks++
  [IO.File]::WriteAllText($path,$source,[Text.UTF8Encoding]::new($false))
+ $path=Join-Path $fixture WorkspaceLayoutService.cs
+ $windows=[IO.File]::ReadAllText($path)
+ Reject ($windows.Replace('GetTracking(0x1000,','GetTracking(0x1002,')) 'hover setting access changed';$checks++
+ Reject ($windows.Replace('SetTracking(0x1001,','SetTracking(0x1003,')) 'hover setting access changed';$checks++
+ Reject ($windows.Replace('EntryPoint = "SystemParametersInfoW"','EntryPoint = "DifferentExport"')) 'entry point';$checks++
+ Reject ($windows+"`nvoid ExtraDesktopWrite() { SetTracking(0x1003, 0, IntPtr.Zero, 0); }") 'hover setting access changed';$checks++
+ [IO.File]::WriteAllText($path,$windows,[Text.UTF8Encoding]::new($false))
  & $audit -SourceDirectory $fixture
  Write-Output ('PASS: '+$checks+' changed process/input/import boundaries rejected; baseline accepted.')
 } finally {
