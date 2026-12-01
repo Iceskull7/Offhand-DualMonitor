@@ -1869,6 +1869,26 @@ namespace Offhand.Companion
         internal DashboardViewport() { DoubleBuffered = true; }
     }
 
+    internal sealed class DashboardTabStrip : Panel
+    {
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int count = Controls.Count;
+            if (count == 0) return;
+            int gap = Math.Min(ClientSize.Width / count, (int)Math.Round(ClientSize.Height * 6.0 / 32));
+            int available = ClientSize.Width - (count - 1) * gap;
+            for (int i = 0; i < count; ++i)
+            {
+                // Divide the usable pixels after reserving the gaps. Both outer
+                // edges stay flush, including at fractional Windows DPI scales.
+                int left = available * i / count;
+                int right = available * (i + 1) / count;
+                Controls[i].SetBounds(left + i * gap, 0, right - left, ClientSize.Height);
+            }
+        }
+    }
+
     internal sealed class DashboardStack : TableLayoutPanel
     {
         internal DashboardStack() { DoubleBuffered = true; }
@@ -6086,7 +6106,7 @@ namespace Offhand.Companion
         private Panel advancedPanel;
         private Button btnUseStandardLayout;
         private Panel configurationPanel, diagnosticsPanel, activityPanel;
-        private TableLayoutPanel dashboardNavigation;
+        private DashboardTabStrip dashboardNavigation;
         private enum DashboardPage { Setup, Advanced, Multibox }
         private Button setupTab, advancedTab, multiboxTab;
         private DashboardPage dashboardPage;
@@ -8521,12 +8541,9 @@ namespace Offhand.Companion
             configurationPanel = config;
             diagnosticsPanel = diagnostics;
             activityPanel = log;
-            dashboardNavigation = new TableLayoutPanel { Height = 32, ColumnCount = 3, RowCount = 1,
+            dashboardNavigation = new DashboardTabStrip { Height = 32,
                 Margin = Padding.Empty, Padding = Padding.Empty, BackColor = cBg, AccessibleName = "Companion navigation",
                 AccessibleRole = AccessibleRole.PageTabList };
-            foreach (DashboardPage page in Enum.GetValues(typeof(DashboardPage)))
-                dashboardNavigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
-            dashboardNavigation.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             setupTab = CreateButton("Setup", 0, 0, 220, 32, cBtnBg, cText, cBorder);
             advancedTab = CreateButton("Advanced", 0, 0, 220, 32, cBtnBg, cText, cBorder);
             multiboxTab = CreateButton("Multibox", 0, 0, 160, 32, cBtnBg, cText, cBorder);
@@ -8534,11 +8551,11 @@ namespace Offhand.Companion
             for (int i = 0; i < tabs.Length; ++i) {
                 Button tab = tabs[i];
                 DashboardPage page = (DashboardPage)i;
-                tab.Dock = DockStyle.Fill;
-                tab.Margin = new Padding(i * 2, 0, (tabs.Length - 1 - i) * 2, 0);
+                tab.TabIndex = i;
+                tab.Margin = Padding.Empty;
                 tab.AccessibleRole = AccessibleRole.PageTab;
                 tab.Click += (sender, args) => ShowDashboardPage(page);
-                dashboardNavigation.Controls.Add(tab, i, 0);
+                dashboardNavigation.Controls.Add(tab);
                 tab.FlatAppearance.BorderSize = 1;
                 tab.FlatAppearance.BorderColor = Color.FromArgb(43, 43, 49);
                 tab.FlatAppearance.MouseOverBackColor = Color.FromArgb(24, 24, 28);

@@ -398,7 +398,9 @@ namespace Offhand.Companion
             if(Math.Abs(left.Width-right.Width)>2 || Math.Abs(left.Width-middle.Width)>2 ||
                 left.Left!=spanBounds.Left || right.Right!=restoreBounds.Right || left.Right>=middle.Left || middle.Right>=right.Left ||
                 setup.Font.Size!=advanced.Font.Size || setup.Font.Style!=advanced.Font.Style)
-                throw new Exception("Three evenly spaced navigation tabs must share the action row's outer edges.");
+                throw new Exception(string.Format("Three evenly spaced navigation tabs must share the action row's outer edges. " +
+                    "Setup={0}, Advanced={1}, Multibox={2}, Span={3}, Restore={4}, navigation={5}, action row={6}.",
+                    left, middle, right, spanBounds, restoreBounds, setup.Parent.Bounds, span.Parent.Bounds));
             if(!span.Font.Bold || restore.Font.Bold || span.FlatAppearance.BorderColor==restore.FlatAppearance.BorderColor)
                 throw new Exception("Span must retain primary styling within the balanced action row.");
             if(Math.Abs(setup.Height-span.Height*32f/44f)>2 || setup.Height!=advanced.Height)
