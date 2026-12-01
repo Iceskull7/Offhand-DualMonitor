@@ -1,4 +1,4 @@
-# Keep PowerShell compilation and provenance in sync with build.bat's csc response file.
+# Enumerate the same absolute source paths for production, tests and provenance.
 Get-Content -LiteralPath (Join-Path $PSScriptRoot 'production.rsp') | ForEach-Object {
     (Get-Item -LiteralPath (Join-Path $PSScriptRoot $_) -ErrorAction Stop).FullName
 }
