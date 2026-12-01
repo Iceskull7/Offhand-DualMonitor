@@ -173,8 +173,12 @@ It performs the following operations:
   handle before use.
 - **Hover to activate windows** changes the current user's Windows active
   window tracking setting when clicked. The delay slider controls how long the
-  pointer must stay over a window before Windows activates it. Activation and
-  its delay affect all applications and persist after the Companion exits.
+  pointer must stay over a window before Windows activates it. The optional
+  foreground option raises a window when Windows activates it on hover.
+  These per-user settings affect all applications and persist after exit.
+- **Check hover focus** takes a single delayed reading of the window under the
+  pointer and the foreground window, matches them against recognized WoW clients,
+  and displays the result locally in the Multibox tab and the Companion log.
 - Reads the connected displays' Windows device names and rectangles so an
   explicit Mainhand/workspace selection survives display reordering and fails
   safely when a saved display is disconnected.

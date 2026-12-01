@@ -508,7 +508,7 @@ namespace Offhand.Companion
                     var delay = One<TrackBar>(windowPanel, bar => bar.AccessibleName == "Hover delay");
                     var hover = One<CheckBox>(windowPanel, box => box.Text == "Hover to activate windows");
                     LayoutAll(form);
-                    if (hover.AutoCheck || delay.Minimum > 30 || delay.Maximum < 30 ||
+                    if (!hover.AutoCheck || delay.Minimum > 30 || delay.Maximum < 30 ||
                         stack.GetRowHeights()[stack.GetRow(picker.Parent)] != 0 ||
                         stack.GetRowHeights()[stack.GetRow(windowPanel)] == 0 ||
                         stack.GetRowHeights()[stack.GetRow(config)] != 0 || stack.GetRowHeights()[stack.GetRow(advanced)] != 0)
@@ -1011,6 +1011,107 @@ namespace Offhand.Companion
             };
         }
 
+        // A WinForms timer commits slider edits and refreshes changes made outside the app.
+        private static void WaitForHover(Func<bool> matches, string expectation)
+        {
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (!matches()) {
+                if (elapsed.ElapsedMilliseconds > 7000)
+                    throw new Exception(expectation + " Windows reports " + MultiboxWindows.ReadHoverSettings());
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(15);
+            }
+        }
+
+        private static void CheckDelayedHoverFocus(Control planner)
+        {
+            var check = One<Button>(planner, b => b.Text == "Check hover focus");
+            var result = One<Label>(planner, label => label.AccessibleName == "Window layout result");
+            var settings = MultiboxWindows.ReadHoverSettings();
+            check.PerformClick();
+            if (check.Enabled || !result.Text.Contains("Move the pointer"))
+                throw new Exception("Starting a focus check must immediately show the sampling instructions.");
+
+            using (var other = new Form { Text = "Focus check fixture", ShowInTaskbar = false }) {
+                other.Show();
+                other.Activate();
+                bool responsive = false;
+                other.BeginInvoke(new Action(() => responsive = !check.Enabled));
+                WaitForHover(() => responsive && Form.ActiveForm == other,
+                    "The second test window could not receive focus and process messages during the check.");
+                var foreground = NativeMethods.GetForegroundWindow();
+                WaitForHover(() => check.Enabled, "The delayed focus observation did not finish.");
+                if (Form.ActiveForm != other || NativeMethods.GetForegroundWindow() != foreground)
+                    throw new Exception("Reporting the focus check changed the foreground window.");
+                foreach (string field in new[] { "Hover focus check", "Under the pointer", "Foreground", "Windows hover",
+                    settings.DelayMs + " ms", "bring to front" })
+                    if (result.Text.IndexOf(field, StringComparison.OrdinalIgnoreCase) < 0)
+                        throw new Exception("Missing '" + field + "' in focus result: " + result.Text);
+                if (!settings.Equals(MultiboxWindows.ReadHoverSettings()))
+                    throw new Exception("The focus check must only observe the current hover settings.");
+            }
+        }
+
+        private static void CheckPlannerHover(Control planner, Action savePreview)
+        {
+            var enabled = One<CheckBox>(planner, box => box.Text == "Hover to activate windows");
+            var raise = One<CheckBox>(planner, box => box.Text == "Bring window to front when activated");
+            var delay = One<TrackBar>(planner, bar => bar.AccessibleName == "Hover delay");
+            var reset = One<Button>(planner, button => button.Text == "Reset to default");
+            var restore = One<Button>(planner, button => button.Text == "Restore original hover settings");
+            var prior = MultiboxWindows.ReadHoverSettings();
+            // The test executable already uses a temporary preferences file. This raw Windows
+            // value is deliberately outside the slider range to check that restoring is lossless.
+            var baseline = new HoverSettings(false, 730, false);
+            var active = new HoverSettings(true, 30, false);
+            try {
+                MultiboxWindows.WriteHoverSettings(baseline);
+                WaitForHover(() => !enabled.Checked && !delay.Visible && delay.Value == delay.Maximum,
+                    "The visible planner did not observe the external desktop setting.");
+                if (restore.Enabled || !baseline.Equals(MultiboxWindows.ReadHoverSettings()))
+                    throw new Exception("Refreshing an external setting must not save or change it.");
+
+                enabled.AccessibilityObject.DoDefaultAction();
+                WaitForHover(() => active.Equals(MultiboxWindows.ReadHoverSettings()) && raise.Visible && delay.Value == 30,
+                    "Enabling hover must apply 30 ms and preserve the window stacking preference.");
+                if (reset.Enabled || !restore.Enabled || delay.SmallChange != 5 || delay.LargeChange != 50)
+                    throw new Exception("Unexpected hover step sizes or reset/restore button state.");
+
+                raise.AccessibilityObject.DoDefaultAction();
+                active = active.WithBringToFront(true);
+                WaitForHover(() => raise.Checked && active.Equals(MultiboxWindows.ReadHoverSettings()),
+                    "Enabling raise-on-hover did not update Windows.");
+                delay.Value = 172;
+                WaitForHover(() => active.WithDelay(170).Equals(MultiboxWindows.ReadHoverSettings()) && delay.Value == 170,
+                    "The settled slider value must commit in 5 ms increments.");
+                reset.PerformClick();
+                WaitForHover(() => active.Equals(MultiboxWindows.ReadHoverSettings()) && delay.Value == 30,
+                    "Resetting the delay must preserve tracking and stacking.");
+                savePreview();
+
+                var external = new HoverSettings(true, 213, false);
+                MultiboxWindows.WriteHoverSettings(external);
+                WaitForHover(() => !raise.Checked && delay.Value == 213,
+                    "External foreground and delay changes were not reflected while the tab was open.");
+                if (!external.Equals(MultiboxWindows.ReadHoverSettings()))
+                    throw new Exception("Displaying an external delay must not round it in Windows.");
+                enabled.AccessibilityObject.DoDefaultAction();
+                WaitForHover(() => external.WithEnabled(false).Equals(MultiboxWindows.ReadHoverSettings()) && !delay.Visible,
+                    "Disabling tracking must leave the external delay and stacking preference intact.");
+                enabled.AccessibilityObject.DoDefaultAction();
+                WaitForHover(() => new HoverSettings(true, 30, false).Equals(MultiboxWindows.ReadHoverSettings()),
+                    "Re-enabling hover must reset the previous delay.");
+                restore.PerformClick();
+                WaitForHover(() => baseline.Equals(MultiboxWindows.ReadHoverSettings()) && !restore.Enabled,
+                    "Restore original must recover all three settings as they were before the first user change.");
+                CheckDelayedHoverFocus(planner);
+            }
+            finally {
+                MultiboxWindows.WriteHoverSettings(prior);
+            }
+            Console.WriteLine("PASS: native hover controls, 30 ms activation, stacking, settled slider, external refresh and exact restore.");
+        }
+
         private static void CheckMultiboxPage()
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1038,17 +1139,10 @@ namespace Offhand.Companion
                 if (!tab.AccessibleDescription.StartsWith("Selected.") || delay.Minimum != 0 ||
                     delay.Maximum != MultiboxWindows.MaxHoverDelayMs)
                     throw new Exception("Multibox navigation or hover delay range is incorrect.");
-                int expectedDelay = hover.Checked ? (int)Math.Min((uint)delay.Maximum, MultiboxWindows.ReadHoverDelay()) : 30;
-                if (delay.Value != expectedDelay)
-                    throw new Exception("Expected initial hover delay " + expectedDelay + " ms; found " + delay.Value + " ms.");
-                if (!hover.Checked) {
-                    uint originalDelay = MultiboxWindows.ReadHoverDelay();
-                    delay.Value = 90;
-                    if (!Descendants(planner).OfType<Label>().Any(label => label.Text.Contains("90 ms")) ||
-                        MultiboxWindows.ReadHoverDelay() != originalDelay)
-                        throw new Exception("Choosing a delay while hover is off must update the preview only.");
-                    delay.Value = expectedDelay;
-                }
+                var initialHover = MultiboxWindows.ReadHoverSettings();
+                if (hover.Checked != initialHover.Enabled || delay.Visible != initialHover.Enabled ||
+                    delay.Value != (int)Math.Min((uint)delay.Maximum, initialHover.DelayMs))
+                    throw new Exception("Opening the planner must reflect current Windows hover settings.");
 
                 var roster = new List<WoWClientWindow> {
                     new WoWClientWindow(1040, 1, new IntPtr(10), "Orion", "Wow"),
@@ -1095,15 +1189,20 @@ namespace Offhand.Companion
                     if (!scene.Any(item => item.Slot != null && item.Slot.Number == i &&
                         item.MonitorIndex == i - 1 && item.Area.Width > 0 && item.Area.Height > 0))
                         throw new Exception("Missing rendered monitor assignment for slot " + i + ".");
-                var preview = Environment.GetEnvironmentVariable("OFFHAND_MULTIBOX_PREVIEW");
-                if (!string.IsNullOrEmpty(preview)) {
+                Action savePreview = () => {
+                    var path = Environment.GetEnvironmentVariable("OFFHAND_MULTIBOX_PREVIEW");
+                    if (string.IsNullOrEmpty(path)) return;
                     Application.DoEvents();
                     LayoutAll(form);
                     using (var bitmap = new Bitmap(planner.Width, planner.Height)) {
                         planner.DrawToBitmap(bitmap, new Rectangle(Point.Empty, planner.Size));
-                        bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
+                        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
                     }
-                }
+                };
+                if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
+                    CheckPlannerHover(planner, savePreview);
+                else
+                    savePreview();
 
                 selection.Select(roster[1]);
                 refresh();

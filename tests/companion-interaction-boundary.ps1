@@ -37,10 +37,17 @@ try {
  [IO.File]::WriteAllText($path,$source,[Text.UTF8Encoding]::new($false))
  $path=Join-Path $fixture MultiboxWindows.cs
  $windows=[IO.File]::ReadAllText($path)
+ Reject ($windows.Replace('WindowFromPoint(point)','WindowFromPoint(Point.Empty)')) 'Pointer observation changed';$checks++
+ Reject ($windows.Replace('GetAncestor(hit, 2)','GetAncestor(hit, 3)')) 'Pointer observation changed';$checks++
+ Reject ($windows+"`nvoid MovePointer() { Cursor.Position = Point.Empty; }") 'Pointer observation changed';$checks++
+ Reject ($windows+"`n[DllImport(`"user32.dll`")] private static extern bool SetCursorPos(int x, int y);") 'Restricted';$checks++
  Reject ($windows.Replace('GetTracking(0x1000,','GetTracking(0x1002,')) 'hover setting access changed';$checks++
  Reject ($windows.Replace('SetTracking(0x1001,','SetTracking(0x1003,')) 'hover setting access changed';$checks++
  Reject ($windows.Replace('GetTracking(0x2002,','GetTracking(0x100C,')) 'hover setting access changed';$checks++
  Reject ($windows.Replace('SetTracking(0x2003,','SetTracking(0x100D,')) 'hover setting access changed';$checks++
+ Reject ($windows.Replace('GetTracking(0x100C,','GetTracking(0x1010,')) 'hover setting access changed';$checks++
+ Reject ($windows.Replace('SetTracking(0x100D,','SetTracking(0x1011,')) 'hover setting access changed';$checks++
+ Reject ($windows.Replace('new UIntPtr(front ? 1u : 0u)','new UIntPtr(1u)')) 'hover setting access changed';$checks++
  Reject ($windows.Replace('new UIntPtr(delay), 0x0001 | 0x0002','new UIntPtr(delay), 0')) 'hover setting access changed';$checks++
  Reject ($windows.Replace('EntryPoint = "SystemParametersInfoW"','EntryPoint = "DifferentExport"')) 'entry point';$checks++
  Reject ($windows+"`nvoid ExtraDesktopWrite() { SetTracking(0x1003, 0, IntPtr.Zero, 0); }") 'hover setting access changed';$checks++

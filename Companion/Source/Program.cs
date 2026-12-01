@@ -9850,7 +9850,7 @@ namespace Offhand.Companion
             return clients;
         }
 
-        private static bool IsLiveClient(Process process, WoWClientWindow client)
+        internal static bool IsLiveClient(Process process, WoWClientWindow client)
         {
             if (client == null || process == null || process.Id != client.Pid) return false;
             try

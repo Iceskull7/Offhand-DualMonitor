@@ -72,64 +72,89 @@ namespace Offhand.Companion
                 & (NativeMethods.WS_CAPTION | NativeMethods.WS_THICKFRAME);
         }
 
+        private static void FocusChecks()
+        {
+            var a = new WoWClientWindow(42, 100, new IntPtr(7), "WoW A", "Wow");
+            var b = new WoWClientWindow(43, 101, new IntPtr(8), "WoW B", "Wow");
+            var clients = new[] { a, b };
+            var matched = MultiboxWindows.MatchHoverFocus(clients, a.Handle, 42, a.Handle, 42);
+            Check(matched.SameTopLevelWindow && matched.UnderPointer == a && matched.Foreground == a, "Matching hover focus.");
+            var different = MultiboxWindows.MatchHoverFocus(clients, a.Handle, 42, b.Handle, 43);
+            Check(!different.SameTopLevelWindow && different.UnderPointer == a && different.Foreground == b, "Different hover focus.");
+            var stale = MultiboxWindows.MatchHoverFocus(clients, a.Handle, 43, new IntPtr(9), 43);
+            Check(stale.UnderPointer == null && stale.Foreground == null, "Reused handle or unrelated HWND classified by PID alone.");
+            var outside = MultiboxWindows.MatchHoverFocus(clients, new IntPtr(10), 0, new IntPtr(10), 0);
+            Check(outside.SameTopLevelWindow && outside.UnderPointer == null && outside.Foreground == null, "Outside-window identity.");
+            var missing = MultiboxWindows.MatchHoverFocus(clients, IntPtr.Zero, 0, IntPtr.Zero, 0);
+            Check(!missing.SameTopLevelWindow && missing.UnderPointer == null && missing.Foreground == null, "Missing windows.");
+            Console.WriteLine("PASS: focus snapshot distinguishes target, foreground, stale identities and unrelated windows.");
+        }
+
         private static void HoverChecks()
         {
-            Check(MultiboxWindows.DefaultHoverDelayMs == 30, "Default hover delay.");
-            foreach (int invalid in new[] { -1, MultiboxWindows.MaxHoverDelayMs + 1 })
-            {
-                bool rejected = false;
-                try { MultiboxWindows.SetHoverDelay(invalid); } catch (ArgumentOutOfRangeException) { rejected = true; }
-                Check(rejected, "Invalid delay was accepted.");
-            }
+            var original = new HoverSettings(false, 1250, false);
+            var active = original.WithEnabled(true);
+            Check(active.Equals(new HoverSettings(true, 30, false)), "Enabling hover should reset the delay to 30 ms.");
+            Check(active.WithDelay(210).WithEnabled(false).Equals(new HoverSettings(false, 210, false)), "Disabling must preserve delay.");
+            Check(original.WithDelay(-5).DelayMs == 0 && original.WithDelay(701).DelayMs == 500, "Slider range.");
+            Check(original.WithBringToFront(true).Equals(new HoverSettings(false, 1250, true)), "Stacking changed another setting.");
+            HoverSettings parsed;
+            foreach (var sample in new[] { original, active.WithBringToFront(true), new HoverSettings(false, uint.MaxValue, true) })
+                Check(HoverSettings.TryParse(sample.ToString(), out parsed) && sample.Equals(parsed), "Lost original Windows settings.");
+            foreach (string value in new[] { null, "", "1|30", "1|99999999999|0", "0|-1|1", "T|30|0", "0|0|false" })
+                Check(!HoverSettings.TryParse(value, out parsed) && parsed == null, "Accepted damaged snapshot.");
 
-            // Simulate Windows accepting a write but then failing the readback. The
-            // original desktop settings, including an out-of-slider delay, must survive.
-            foreach (bool failAtDelay in new[] { false, true })
+            // Fail after each of three simulated native writes. The full original
+            // desktop setting must survive a failed readback of any changed field.
+            var wanted = active.WithBringToFront(true);
+            for (int failAt = 1; failAt <= 3; failAt++)
             {
-                bool tracking = false, failed = false;
-                uint original = 1250, delay = original;
+                bool tracking = original.Enabled, front = original.BringToFront, failed = false;
+                uint delay = original.DelayMs;
+                int calls = 0;
+                Action afterWrite = delegate { if (++calls == failAt) throw new InvalidOperationException("readback"); };
                 try
                 {
-                    MultiboxWindows.EnableHover(false, original, 30,
-                        delegate(bool value) { tracking = value; if (value) throw new InvalidOperationException("tracking readback"); },
-                        delegate(uint value) { delay = value; if (failAtDelay && value == 30) throw new InvalidOperationException("delay readback"); });
+                    MultiboxWindows.ApplyHoverSettings(original, wanted,
+                        delegate(bool value) { tracking = value; afterWrite(); },
+                        delegate(uint value) { delay = value; afterWrite(); },
+                        delegate(bool value) { front = value; afterWrite(); });
                 }
                 catch (InvalidOperationException) { failed = true; }
-                Check(failed && !tracking && delay == original, "Partial hover update did not roll back.");
+                Check(failed && original.Equals(new HoverSettings(tracking, delay, front)), "Partial hover update did not roll back.");
             }
             int writes = 0;
-            MultiboxWindows.EnableHover(true, 30, 30, delegate { writes++; }, delegate { writes++; });
+            MultiboxWindows.ApplyHoverSettings(original, original, delegate { writes++; }, delegate { writes++; }, delegate { writes++; });
             Check(writes == 0, "Hover settings rewritten without changes.");
-            Console.WriteLine("PASS: default hover timing, slider bounds, unchanged settings and two partial-write rollbacks.");
+            Console.WriteLine("PASS: hover defaults, slider range, preserved stacking, exact snapshots and all three rollback stages.");
         }
 
         private static void CheckNativeHover()
         {
-            bool originalHover = MultiboxWindows.ReadHover();
-            uint originalDelay = MultiboxWindows.ReadHoverDelay();
+            var original = MultiboxWindows.ReadHoverSettings();
             if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
-                    MultiboxWindows.SetHover(false, 0);
-                    Check(!MultiboxWindows.ReadHover() && MultiboxWindows.ReadHoverDelay() == originalDelay,
-                        "Turning off hover changed its delay.");
-                    MultiboxWindows.SetHover(true, MultiboxWindows.DefaultHoverDelayMs);
-                    Check(MultiboxWindows.ReadHover() && MultiboxWindows.ReadHoverDelay() == 30, "Hover enable and default delay.");
+                    var current = original.WithEnabled(false);
+                    MultiboxWindows.WriteHoverSettings(current);
+                    Check(current.Equals(MultiboxWindows.ReadHoverSettings()), "Disabling hover must preserve delay and stacking.");
+                    current = current.WithEnabled(true);
+                    MultiboxWindows.WriteHoverSettings(current);
+                    Check(current.Equals(MultiboxWindows.ReadHoverSettings()), "Hover enable and default delay.");
+                    current = current.WithBringToFront(!current.BringToFront);
+                    MultiboxWindows.WriteHoverSettings(current);
+                    Check(current.Equals(MultiboxWindows.ReadHoverSettings()), "Could not toggle hover stacking.");
                     foreach (int delay in new[] { 0, 175, MultiboxWindows.MaxHoverDelayMs })
                     {
-                        MultiboxWindows.SetHoverDelay(delay);
-                        Check(MultiboxWindows.ReadHover() && MultiboxWindows.ReadHoverDelay() == delay, "Windows delay readback.");
+                        current = current.WithDelay(delay);
+                        MultiboxWindows.WriteHoverSettings(current);
+                        Check(current.Equals(MultiboxWindows.ReadHoverSettings()), "Windows delay readback.");
                     }
                 }
-                finally
-                {
-                    try { MultiboxWindows.SetHover(originalHover, MultiboxWindows.DefaultHoverDelayMs); }
-                    finally { MultiboxWindows.SetWindowsHoverDelay(originalDelay); }
-                }
+                finally { MultiboxWindows.WriteHoverSettings(original); }
             }
-            Check(MultiboxWindows.ReadHover() == originalHover && MultiboxWindows.ReadHoverDelay() == originalDelay,
-                "Original Windows hover settings lost.");
+            Check(original.Equals(MultiboxWindows.ReadHoverSettings()), "Original Windows hover settings lost.");
         }
 
         private static T FormField<T>(CompanionForm form, string name)
@@ -263,6 +288,7 @@ namespace Offhand.Companion
             LayoutChecks();
             MapChecks();
             HoverChecks();
+            FocusChecks();
             if (Environment.OSVersion.Platform == PlatformID.Win32NT) NativeChecks();
         }
     }

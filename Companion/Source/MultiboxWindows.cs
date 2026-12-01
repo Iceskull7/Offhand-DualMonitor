@@ -10,16 +10,94 @@ namespace Offhand.Companion
 
     internal enum MultiboxLayout { Grid, Rows, Columns }
 
+    // Windows stores hover timing as a DWORD. A saved original may be outside the
+    // slider's range and must round-trip without losing precision.
+    internal sealed class HoverSettings : IEquatable<HoverSettings>
+    {
+        internal readonly bool Enabled, BringToFront;
+        internal readonly uint DelayMs;
+
+        internal HoverSettings(bool enabled, uint delayMs, bool bringToFront)
+        {
+            Enabled = enabled;
+            DelayMs = delayMs;
+            BringToFront = bringToFront;
+        }
+
+        internal HoverSettings WithEnabled(bool enabled)
+        {
+            return new HoverSettings(enabled, enabled ? (uint)MultiboxWindows.DefaultHoverDelayMs : DelayMs, BringToFront);
+        }
+
+        internal HoverSettings WithDelay(int delay)
+        {
+            return new HoverSettings(Enabled, (uint)Math.Max(0, Math.Min(delay, MultiboxWindows.MaxHoverDelayMs)), BringToFront);
+        }
+
+        internal HoverSettings WithBringToFront(bool bringToFront)
+        {
+            return new HoverSettings(Enabled, DelayMs, bringToFront);
+        }
+
+        public bool Equals(HoverSettings other)
+        {
+            return other != null && Enabled == other.Enabled && DelayMs == other.DelayMs && BringToFront == other.BringToFront;
+        }
+        public override bool Equals(object obj) { return Equals(obj as HoverSettings); }
+        public override int GetHashCode() { return unchecked((int)DelayMs * 397) ^ (Enabled ? 2 : 0) ^ (BringToFront ? 1 : 0); }
+
+        public override string ToString()
+        {
+            return (Enabled ? "1|" : "0|") + DelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + (BringToFront ? "|1" : "|0");
+        }
+
+        internal static bool TryParse(string value, out HoverSettings settings)
+        {
+            settings = null;
+            if (string.IsNullOrEmpty(value)) return false;
+            string[] fields = value.Split('|');
+            uint delay;
+            if (fields.Length != 3 || (fields[0] != "0" && fields[0] != "1") || (fields[2] != "0" && fields[2] != "1")
+                || !uint.TryParse(fields[1], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out delay)) return false;
+            settings = new HoverSettings(fields[0] == "1", delay, fields[2] == "1");
+            return true;
+        }
+    }
+
+    internal sealed class MultiboxHoverFocus
+    {
+        internal readonly WoWClientWindow UnderPointer, Foreground;
+        internal readonly bool SameTopLevelWindow;
+
+        internal MultiboxHoverFocus(WoWClientWindow underPointer, WoWClientWindow foreground, bool sameTopLevelWindow)
+        {
+            UnderPointer = underPointer;
+            Foreground = foreground;
+            SameTopLevelWindow = sameTopLevelWindow;
+        }
+    }
+
     internal sealed class MultiboxWindows
     {
-        private const int FrameMask = NativeMethods.WS_CAPTION | NativeMethods.WS_THICKFRAME;
-        private const uint FrameFlags = NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_FRAMECHANGED;
+        private const int GwlExStyle = -20;
+        private const int WsMinimizeBox = 0x20000, WsMaximizeBox = 0x10000, WsSysMenu = 0x80000;
+        private const int WsVisible = 0x10000000, WsClipSiblings = 0x04000000;
+        // Apply and restore only the bits owned by the popup conversion.
+        private const int PopupFrame = NativeMethods.WS_POPUP | WsVisible | WsClipSiblings | WsSysMenu;
+        private const int FrameMask = NativeMethods.WS_CAPTION | NativeMethods.WS_THICKFRAME |
+            WsMinimizeBox | WsMaximizeBox | PopupFrame;
+        // WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_EX_CLIENTEDGE and WS_EX_STATICEDGE.
+        private const int EdgeMask = 0x1 | 0x100 | 0x200 | 0x20000;
+        private const uint PlaceFlags = NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE;
+        private const uint FrameFlags = PlaceFlags | NativeMethods.SWP_FRAMECHANGED;
 
         private sealed class Snapshot
         {
             internal WoWClientWindow Client;
             internal NativeMethods.WINDOWPLACEMENT Placement;
-            internal int Frame;
+            internal int Frame, Edges;
             internal Size ClientSize;
             internal bool FrameChanged;
         }
@@ -66,14 +144,15 @@ namespace Offhand.Companion
             NativeMethods.RECT rect;
             var size = NativeMethods.GetClientRect(client.Handle, out rect) ? new Size(rect.Width, rect.Height) : Size.Empty;
             return new Snapshot { Client = client, Placement = placement, ClientSize = size,
-                Frame = ReadStyle(client.Handle) & FrameMask };
+                Frame = ReadStyle(client.Handle, NativeMethods.GWL_STYLE) & FrameMask,
+                Edges = ReadStyle(client.Handle, GwlExStyle) & EdgeMask };
         }
 
-        private static int ReadStyle(IntPtr window)
+        private static int ReadStyle(IntPtr window, int index)
         {
             // GWL_STYLE is a 32-bit value on both Win32 and Win64.
             NativeMethods.SetLastError(0);
-            int style = NativeMethods.GetWindowLong(window, NativeMethods.GWL_STYLE);
+            int style = NativeMethods.GetWindowLong(window, index);
             if (style == 0)
             {
                 int error = Marshal.GetLastWin32Error();
@@ -82,17 +161,46 @@ namespace Offhand.Companion
             return style;
         }
 
-        private static void SetFrame(IntPtr window, int frame)
+        private static void SetStyleBits(IntPtr window, int index, int mask, int bits)
         {
-            int style = ReadStyle(window);
-            int next = (style & ~FrameMask) | frame;
+            int style = ReadStyle(window, index);
+            int next = (style & ~mask) | bits;
             if (style == next) return;
             NativeMethods.SetLastError(0);
-            if (NativeMethods.SetWindowLong(window, NativeMethods.GWL_STYLE, next) == 0)
+            if (NativeMethods.SetWindowLong(window, index, next) == 0)
             {
                 int error = Marshal.GetLastWin32Error();
                 if (error != 0) throw new Win32Exception(error, "Windows refused the title bar change.");
             }
+        }
+
+        private static void SetFrame(IntPtr window, int frame, int edges)
+        {
+            SetStyleBits(window, NativeMethods.GWL_STYLE, FrameMask, frame);
+            SetStyleBits(window, GwlExStyle, EdgeMask, edges);
+        }
+
+        private static bool AtBounds(IntPtr window, Rectangle bounds, bool borderless)
+        {
+            NativeMethods.RECT outer;
+            if (!NativeMethods.GetWindowRect(window, out outer) || outer.Left != bounds.Left || outer.Top != bounds.Top
+                || outer.Width != bounds.Width || outer.Height != bounds.Height) return false;
+            if (!borderless) return true;
+            NativeMethods.RECT client;
+            if (!NativeMethods.GetClientRect(window, out client)) return false;
+            var topLeft = new Point(client.Left, client.Top);
+            var bottomRight = new Point(client.Right, client.Bottom);
+            return NativeMethods.ClientToScreen(window, ref topLeft) && NativeMethods.ClientToScreen(window, ref bottomRight)
+                && topLeft == bounds.Location && bottomRight.X == bounds.Right && bottomRight.Y == bounds.Bottom;
+        }
+
+        private static void Place(WoWClientWindow client, Process process, Rectangle bounds, uint flags)
+        {
+            if (!CompanionForm.IsLiveClient(process, client))
+                throw new InvalidOperationException("The selected WoW window changed during placement.");
+            if (!NativeMethods.SetWindowPos(client.Handle, IntPtr.Zero, bounds.X, bounds.Y,
+                bounds.Width, bounds.Height, flags))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows refused the requested layout.");
         }
 
         internal Size OriginalClientSize(WoWClientWindow client)
@@ -122,11 +230,13 @@ namespace Offhand.Companion
                 var before = Capture(client);
                 bool wasManaged = HasChanges(client);
                 var original = wasManaged ? originals[window] : before;
+                bool frameWasChanged = original.FrameChanged;
                 originals[window] = original;
 
                 try
                 {
-                    if (NativeMethods.IsIconic(window) || NativeMethods.IsZoomed(window))
+                    bool normalized = NativeMethods.IsIconic(window) || NativeMethods.IsZoomed(window);
+                    if (normalized)
                     {
                         var normal = before.Placement;
                         normal.flags = 0;
@@ -134,26 +244,39 @@ namespace Offhand.Companion
                         if (!NativeMethods.SetWindowPlacement(window, ref normal))
                             throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows could not restore the window for tiling.");
                     }
-                    int frame = removeTitleBars ? 0 : (original.FrameChanged ? original.Frame : before.Frame);
-                    if (frame != before.Frame)
-                    {
-                        SetFrame(window, frame);
+                    var framed = original.FrameChanged ? original : before;
+                    int frame = removeTitleBars ? PopupFrame : framed.Frame;
+                    int edges = removeTitleBars ? 0 : framed.Edges;
+                    bool styleChanged = frame != before.Frame || edges != before.Edges;
+                    if (!normalized && !styleChanged && (!removeTitleBars || wasManaged) &&
+                        AtBounds(window, bounds, removeTitleBars)) return;
+                    if (styleChanged) {
+                        if (!CompanionForm.IsLiveClient(process, client))
+                            throw new InvalidOperationException("The selected WoW window changed before applying its frame.");
                         original.FrameChanged = true;
+                        SetFrame(window, frame, edges);
                     }
-                    if (!NativeMethods.SetWindowPos(window, IntPtr.Zero, bounds.X, bounds.Y,
-                        bounds.Width, bounds.Height, FrameFlags))
-                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows refused the requested layout.");
-                    NativeMethods.RECT actual;
-                    if (!NativeMethods.GetWindowRect(window, out actual) || actual.Left != bounds.Left
-                        || actual.Top != bounds.Top || actual.Width != bounds.Width || actual.Height != bounds.Height
-                        || (ReadStyle(window) & FrameMask) != frame)
-                        throw new InvalidOperationException("WoW did not accept the requested window size, position or title bar.");
+
+                    Place(client, process, bounds, FrameFlags);
+                    if (removeTitleBars) {
+                        // Popup chrome makes the game area equal to the slot. Follow WoWBoxer's
+                        // resize sequence so the game observes a real client-size transition and
+                        // can refresh its mouse bounds even when the original outer size matched.
+                        var intermediate = new Rectangle(bounds.X, bounds.Y, checked(bounds.Width + 1), bounds.Height);
+                        Place(client, process, intermediate, PlaceFlags);
+                        Place(client, process, bounds, FrameFlags);
+                    }
+                    if (!AtBounds(window, bounds, removeTitleBars) ||
+                        (ReadStyle(window, NativeMethods.GWL_STYLE) & FrameMask) != frame ||
+                        (ReadStyle(window, GwlExStyle) & EdgeMask) != edges)
+                        throw new InvalidOperationException("WoW did not accept the requested window frame, position or game area.");
                 }
                 catch (Exception failure)
                 {
                     try
                     {
                         RestoreSnapshot(before, true);
+                        original.FrameChanged = frameWasChanged;
                         if (!wasManaged) originals.Remove(window);
                     }
                     catch (Exception rollback)
@@ -175,7 +298,7 @@ namespace Offhand.Companion
                     throw new InvalidOperationException("The WoW window is not responding.");
                 if (restoreFrame)
                 {
-                    SetFrame(window, state.Frame);
+                    SetFrame(window, state.Frame, state.Edges);
                     const uint noSizeOrMove = 0x0001 | 0x0002;
                     if (!NativeMethods.SetWindowPos(window, IntPtr.Zero, 0, 0, 0, 0, FrameFlags | noSizeOrMove))
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows could not refresh the original title bar.");
@@ -183,6 +306,9 @@ namespace Offhand.Companion
                 var placement = state.Placement;
                 if (!NativeMethods.SetWindowPlacement(window, ref placement))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows could not restore the original placement.");
+                if (restoreFrame && ((ReadStyle(window, NativeMethods.GWL_STYLE) & FrameMask) != state.Frame ||
+                    (ReadStyle(window, GwlExStyle) & EdgeMask) != state.Edges))
+                    throw new InvalidOperationException("WoW did not keep its original window frame.");
             }
         }
 
@@ -203,6 +329,52 @@ namespace Offhand.Companion
                 catch (Exception error) { failures.Add(state.Client + ": " + error.Message); }
             }
             if (failures.Count != 0) throw new InvalidOperationException(string.Join(Environment.NewLine, failures));
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool GetCursorPos(out Point point);
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(Point point);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr handle, uint flags);
+
+        internal static MultiboxHoverFocus ReadHoverFocus(IList<WoWClientWindow> clients)
+        {
+            Point point;
+            if (!GetCursorPos(out point))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not read the pointer position on this desktop.");
+            IntPtr hit = WindowFromPoint(point);
+            IntPtr pointerRoot = hit == IntPtr.Zero ? IntPtr.Zero : GetAncestor(hit, 2); // GA_ROOT, including child controls
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            uint pointerPid = ReadKnownOwner(clients, pointerRoot);
+            uint foregroundPid = foreground == pointerRoot ? pointerPid : ReadKnownOwner(clients, foreground);
+            return MatchHoverFocus(clients, pointerRoot, pointerPid, foreground, foregroundPid);
+        }
+
+        // Query window ownership only for handles in this discovery snapshot.
+        // Overlays or dialogs in the same process are not the recognized game window.
+        private static uint ReadKnownOwner(IList<WoWClientWindow> clients, IntPtr window)
+        {
+            if (window != IntPtr.Zero)
+                foreach (var client in clients)
+                    if (client.Handle == window)
+                    {
+                        uint owner;
+                        return NativeMethods.GetWindowThreadProcessId(window, out owner) != 0 ? owner : 0;
+                    }
+            return 0;
+        }
+
+        internal static MultiboxHoverFocus MatchHoverFocus(IList<WoWClientWindow> clients, IntPtr pointerRoot,
+            uint pointerPid, IntPtr foreground, uint foregroundPid)
+        {
+            WoWClientWindow pointed = null, active = null;
+            foreach (var client in clients)
+            {
+                if (pointerPid != 0 && client.Handle == pointerRoot && client.Pid == pointerPid) pointed = client;
+                if (foregroundPid != 0 && client.Handle == foreground && client.Pid == foregroundPid) active = client;
+            }
+            return new MultiboxHoverFocus(pointed, active, pointerRoot != IntPtr.Zero && pointerRoot == foreground);
         }
 
         [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
@@ -229,6 +401,19 @@ namespace Offhand.Companion
             return delay;
         }
 
+        private static bool ReadHoverBringToFront()
+        {
+            uint front;
+            if (!GetTracking(0x100C, 0, out front, 0)) // SPI_GETACTIVEWNDTRKZORDER
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not read the Windows hover stacking preference.");
+            return front != 0;
+        }
+
+        internal static HoverSettings ReadHoverSettings()
+        {
+            return new HoverSettings(ReadHover(), ReadHoverDelay(), ReadHoverBringToFront());
+        }
+
         private static void SetWindowsHoverTracking(bool enabled)
         {
             if (ReadHover() == enabled) return;
@@ -246,53 +431,56 @@ namespace Offhand.Companion
             if (ReadHoverDelay() != delay) throw new InvalidOperationException("Windows did not apply the hover delay.");
         }
 
-        private static uint CheckedHoverDelay(int delay)
+        private static void SetWindowsHoverBringToFront(bool front)
         {
-            if (delay < 0 || delay > MaxHoverDelayMs) throw new ArgumentOutOfRangeException("delay");
-            return (uint)delay;
+            if (ReadHoverBringToFront() == front) return;
+            if (!SetTracking(0x100D, 0, new UIntPtr(front ? 1u : 0u), 0x0001 | 0x0002)) // SPI_SETACTIVEWNDTRKZORDER
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows refused the hover stacking change.");
+            if (ReadHoverBringToFront() != front) throw new InvalidOperationException("Windows did not apply hover stacking.");
         }
 
-        internal static void SetHoverDelay(int delay)
+        internal static void WriteHoverSettings(HoverSettings desired)
         {
-            SetWindowsHoverDelay(CheckedHoverDelay(delay));
+            ApplyHoverSettings(ReadHoverSettings(), desired, SetWindowsHoverTracking, SetWindowsHoverDelay,
+                SetWindowsHoverBringToFront);
         }
 
-        internal static void SetHover(bool enabled, int desiredDelayMs)
+        internal static void ApplyHoverSettings(HoverSettings previous, HoverSettings desired, Action<bool> setTracking,
+            Action<uint> setDelay, Action<bool> setBringToFront)
         {
-            if (!enabled) { SetWindowsHoverTracking(false); return; }
-            uint desired = CheckedHoverDelay(desiredDelayMs);
-            EnableHover(ReadHover(), ReadHoverDelay(), desired, SetWindowsHoverTracking, SetWindowsHoverDelay);
-        }
-
-        internal static void EnableHover(bool wasEnabled, uint previousDelay, uint desiredDelay,
-            Action<bool> setTracking, Action<uint> setDelay)
-        {
-            bool changeDelay = previousDelay != desiredDelay;
-            bool attemptedTracking = false;
+            if (desired == null) throw new ArgumentNullException("desired");
+            if (previous.Equals(desired)) return;
+            var rollback = new Stack<Action>(3);
             try
             {
-                if (changeDelay) setDelay(desiredDelay);
-                if (!wasEnabled)
+                if (previous.DelayMs != desired.DelayMs)
                 {
-                    attemptedTracking = true;
-                    setTracking(true);
+                    rollback.Push(delegate { setDelay(previous.DelayMs); });
+                    setDelay(desired.DelayMs);
+                }
+                if (previous.BringToFront != desired.BringToFront)
+                {
+                    rollback.Push(delegate { setBringToFront(previous.BringToFront); });
+                    setBringToFront(desired.BringToFront);
+                }
+                if (previous.Enabled != desired.Enabled)
+                {
+                    rollback.Push(delegate { setTracking(previous.Enabled); });
+                    setTracking(desired.Enabled);
                 }
             }
             catch (Exception failure)
             {
-                // A failed readback may follow a successful native write. The setters
-                // read the current value again and skip changes that did not take effect.
+                // A failed readback may follow a successful native write. Restore
+                // attempted settings in reverse order, even if one restore fails.
                 var errors = new List<string>();
-                if (attemptedTracking)
-                    try { setTracking(false); } catch (Exception error) { errors.Add(error.Message); }
-                if (changeDelay)
-                    try { setDelay(previousDelay); } catch (Exception error) { errors.Add(error.Message); }
+                foreach (Action restore in rollback)
+                    try { restore(); } catch (Exception error) { errors.Add(error.Message); }
                 if (errors.Count != 0)
                     throw new InvalidOperationException(failure.Message + " Restoring the Windows hover settings also failed: "
                         + string.Join(" ", errors), failure);
                 throw;
             }
         }
-
     }
 }

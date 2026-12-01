@@ -27,7 +27,7 @@ namespace Offhand.Companion
         private List<WoWClientWindow> plannerClients = new List<WoWClientWindow>();
         private List<MonitorSelection.Display> plannerDisplays = new List<MonitorSelection.Display>();
         private bool plannerSyncing, plannerInitialized;
-        private int plannerSelected, plannerDesiredDelay = MultiboxWindows.DefaultHoverDelayMs;
+        private int plannerSelected;
         private MultiboxLayout plannerLayout = MultiboxLayout.Grid;
         private readonly Button[] countButtons = new Button[10];
         private readonly List<PlannerPresetButton> presetButtons = new List<PlannerPresetButton>();
@@ -37,6 +37,13 @@ namespace Offhand.Companion
         private Label multiboxResult, plannerDelayText;
         private string plannerLastAction;
         private TrackBar plannerDelay;
+        private CheckBox hoverBringToFront;
+        private Button hoverResetDelay, hoverRestoreOriginal;
+        private TableLayoutPanel hoverDetails;
+        private Timer hoverDelayTimer;
+        private bool readingHover, hoverDelayPending;
+        private string hoverReadError;
+        private const string OriginalHoverKey = "MultiboxOriginalHover";
         private Button multiboxApply, multiboxRestore;
 
         private void ResizeForMultiboxPage(DashboardPage page)
@@ -180,43 +187,7 @@ namespace Offhand.Companion
             squadRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
             squadRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43));
             PlannerAdd(squad, squadRows);
-            multiboxHover = new CheckBox { Text = "Hover to activate windows", AutoSize = true, AutoCheck = false,
-                Margin = new Padding(0, 14, 0, 2), ForeColor = PlannerText };
-            multiboxHover.AccessibleDescription = "Windows setting for all applications.";
-            multiboxHover.Click += (sender, args) => {
-                try { MultiboxWindows.SetHover(!multiboxHover.Checked, plannerDesiredDelay); }
-                catch (Exception ex) { SetMultiboxResult("Hover setting could not be changed: " + ex.Message); }
-                ReadMultiboxHover();
-            };
-            PlannerAdd(squad, multiboxHover);
-            plannerDelayText = PlannerLabel("Hover delay · 30 ms", false);
-            PlannerAdd(squad, plannerDelayText);
-            plannerDelay = new TrackBar { Dock = DockStyle.Top, Minimum = 0, Maximum = MultiboxWindows.MaxHoverDelayMs,
-                Value = plannerDesiredDelay, SmallChange = 1, LargeChange = 10, TickStyle = TickStyle.None,
-                AutoSize = false, Height = 25, AccessibleName = "Hover delay", BackColor = PlannerNavy, Margin = Padding.Empty };
-            bool delayPending = false;
-            Action commitDelay = () => {
-                if (!delayPending) return;
-                delayPending = false;
-                try {
-                    if (multiboxHover.Checked) MultiboxWindows.SetHoverDelay(plannerDesiredDelay);
-                }
-                catch (Exception ex) {
-                    SetMultiboxResult("Hover delay could not be changed: " + ex.Message);
-                    ReadMultiboxHover();
-                }
-            };
-            plannerDelay.ValueChanged += (sender, args) => {
-                if (plannerSyncing) return;
-                plannerDesiredDelay = plannerDelay.Value;
-                plannerDelayText.Text = "Hover delay · " + plannerDesiredDelay + " ms";
-                delayPending = true;
-                if ((Control.MouseButtons & MouseButtons.Left) == 0) commitDelay();
-            };
-            plannerDelay.MouseUp += (sender, args) => commitDelay();
-            plannerDelay.MouseCaptureChanged += (sender, args) => { if (!plannerDelay.Capture) commitDelay(); };
-            PlannerAdd(squad, plannerDelay);
-            PlannerAdd(squad, PlannerLabel("Hover activation applies to all Windows apps.", false));
+            AddHoverControls(squad);
             multiboxTitles = new CheckBox { Text = "Remove Title Bars", AutoSize = true, ForeColor = PlannerText, Margin = new Padding(0, 3, 0, 8) };
             PlannerAdd(squad, multiboxTitles);
             multiboxApply = CreateButton("Apply layout", 0, 0, 125, 34, cBtnPrimaryBg, PlannerGold, PlannerGold);
@@ -272,21 +243,191 @@ namespace Offhand.Companion
             AddLog(message);
         }
 
+        private void AddHoverControls(TableLayoutPanel squad)
+        {
+            multiboxHover = new CheckBox { Text = "Hover to activate windows", AutoSize = true,
+                Margin = new Padding(0, 14, 0, 2), ForeColor = PlannerText };
+            multiboxHover.AccessibleDescription = "Activate the window under the mouse after a short delay. Applies to all Windows apps.";
+            multiboxHover.CheckedChanged += (sender, args) => {
+                if (!readingHover) ChangeHover(now => now.WithEnabled(multiboxHover.Checked));
+            };
+            PlannerAdd(squad, multiboxHover);
+            hoverDetails = PlannerTable();
+            hoverDetails.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            hoverDetails.Margin = new Padding(12, 0, 0, 2);
+            plannerDelayText = PlannerLabel("Hover delay · 30 ms (default)", false);
+            PlannerAdd(hoverDetails, plannerDelayText);
+            plannerDelay = new TrackBar { Dock = DockStyle.Top, Minimum = 0, Maximum = MultiboxWindows.MaxHoverDelayMs,
+                Value = MultiboxWindows.DefaultHoverDelayMs, SmallChange = 5, LargeChange = 50, TickStyle = TickStyle.None,
+                AutoSize = false, Height = 25, AccessibleName = "Hover delay", BackColor = PlannerNavy, Margin = Padding.Empty };
+            hoverDelayTimer = new Timer { Interval = 500 };
+            hoverDelayTimer.Tick += (sender, args) => CommitHoverDelay();
+            plannerDelay.ValueChanged += (sender, args) => {
+                if (readingHover || !multiboxHover.Checked) return;
+                hoverDelayPending = true;
+                hoverDelayTimer.Stop();
+                int ms = RoundedHoverDelay();
+                plannerDelayText.Text = HoverDelayCaption((uint)ms);
+                hoverResetDelay.Enabled = ms != MultiboxWindows.DefaultHoverDelayMs;
+                // Screen readers and keyboard automation may change the control without a release event.
+                if ((Control.MouseButtons & MouseButtons.Left) == 0) hoverDelayTimer.Start();
+            };
+            plannerDelay.MouseUp += (sender, args) => CommitHoverDelay();
+            plannerDelay.MouseCaptureChanged += (sender, args) => { if (!plannerDelay.Capture) CommitHoverDelay(); };
+            plannerDelay.KeyUp += (sender, args) => CommitHoverDelay();
+            PlannerAdd(hoverDetails, plannerDelay);
+            hoverResetDelay = CreateButton("Reset to default", 0, 0, 132, 26, PlannerField, PlannerText, PlannerLine);
+            hoverResetDelay.Anchor = AnchorStyles.Left;
+            hoverResetDelay.Click += (sender, args) => ChangeHover(now => now.WithDelay(MultiboxWindows.DefaultHoverDelayMs));
+            PlannerAdd(hoverDetails, hoverResetDelay);
+            hoverBringToFront = new CheckBox { Text = "Bring window to front when activated", AutoSize = true,
+                ForeColor = PlannerText, Margin = new Padding(0, 5, 0, 3) };
+            hoverBringToFront.AccessibleDescription = "Raise the newly activated window above overlapping windows.";
+            hoverBringToFront.CheckedChanged += (sender, args) => {
+                if (!readingHover) ChangeHover(now => now.WithBringToFront(hoverBringToFront.Checked));
+            };
+            PlannerAdd(hoverDetails, hoverBringToFront);
+            PlannerAdd(squad, hoverDetails);
+            PlannerAdd(squad, PlannerLabel("Hover activation applies to all Windows apps.", false));
+            hoverRestoreOriginal = CreateButton("Restore original hover settings", 0, 0, 214, 27, PlannerField, PlannerText, PlannerLine);
+            hoverRestoreOriginal.Anchor = AnchorStyles.Left;
+            hoverRestoreOriginal.Click += (sender, args) => {
+                HoverSettings original;
+                if (TryReadOriginalHover(out original)) ChangeHover(now => original);
+            };
+            var hoverActions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty,
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
+            hoverActions.Controls.Add(hoverRestoreOriginal);
+            var focusCheck = CreateButton("Check hover focus", 0, 0, 143, 27, PlannerField, PlannerText, PlannerLine);
+            focusCheck.AccessibleDescription = "Check which WoW window is under the pointer and which window is active after five seconds.";
+            hoverActions.Controls.Add(focusCheck);
+            PlannerAdd(squad, hoverActions);
+            var focusTimer = new Timer { Interval = 5000 };
+            focusCheck.Click += (sender, args) => {
+                if (focusTimer.Enabled) return;
+                focusCheck.Enabled = false;
+                SetMultiboxResult("Move the pointer over the affected WoW client and leave it there without clicking. Focus will be checked once in 5 seconds.");
+                focusTimer.Start();
+            };
+            focusTimer.Tick += (sender, args) => {
+                focusTimer.Stop();
+                try { ReportHoverFocus(); }
+                catch (Exception ex) { SetMultiboxResult("Hover focus check failed: " + ex.Message); }
+                finally { focusCheck.Enabled = true; }
+            };
+
+            // Windows settings may be changed by Accessibility settings or another app while Offhand is open.
+            var poll = new Timer { Interval = 1000 };
+            poll.Tick += (sender, args) => ReadMultiboxHover();
+            squad.VisibleChanged += (sender, args) => {
+                poll.Enabled = squad.Visible && dashboardPage == DashboardPage.Multibox;
+            };
+            Activated += (sender, args) => { if (dashboardPage == DashboardPage.Multibox) ReadMultiboxHover(); };
+            squad.Disposed += (sender, args) => { focusTimer.Dispose(); poll.Dispose(); hoverDelayTimer.Dispose(); };
+        }
+
+        private string DescribeFocusClient(WoWClientWindow client)
+        {
+            if (client == null) return "outside detected WoW clients";
+            int index = plannerSlots.FindIndex(slot => client.SameWindow(slot.Client));
+            return "WoW PID " + client.Pid + (index < 0 ? " (unassigned)" : " (slot " + (index + 1) + ")");
+        }
+
+        private void ReportHoverFocus()
+        {
+            int processCount;
+            var focus = MultiboxWindows.ReadHoverFocus(DiscoverClients(out processCount));
+            string summary = focus.UnderPointer == null ? "Pointer outside detected WoW clients."
+                : focus.SameTopLevelWindow ? "The WoW client under the pointer is in the foreground."
+                : "A different window is in the foreground.";
+            string settings;
+            try {
+                var hover = MultiboxWindows.ReadHoverSettings();
+                settings = string.Format("{0}, delay {1} ms, bring to front {2}.",
+                    hover.Enabled ? "on" : "off", hover.DelayMs, hover.BringToFront ? "on" : "off");
+            }
+            catch (Exception ex) { settings = "unavailable (" + ex.Message + ")."; }
+            SetMultiboxResult("Hover focus check: " + summary + Environment.NewLine +
+                "Under the pointer: " + DescribeFocusClient(focus.UnderPointer) + Environment.NewLine +
+                "Foreground: " + DescribeFocusClient(focus.Foreground) + Environment.NewLine + "Windows hover: " + settings);
+        }
+
+        private int RoundedHoverDelay()
+        {
+            return (int)Math.Round(plannerDelay.Value / 5.0) * 5;
+        }
+
+        private static string HoverDelayCaption(uint ms)
+        {
+            return "Hover delay · " + ms + " ms" + (ms == MultiboxWindows.DefaultHoverDelayMs ? " (default)" : "");
+        }
+
+        private void CommitHoverDelay()
+        {
+            hoverDelayTimer.Stop();
+            if (!hoverDelayPending || readingHover) return;
+            hoverDelayPending = false;
+            int ms = RoundedHoverDelay();
+            ChangeHover(now => now.Enabled ? now.WithDelay(ms) : now);
+        }
+
+        private static bool TryReadOriginalHover(out HoverSettings original)
+        {
+            string saved;
+            appSettings.TryGetValue(OriginalHoverKey, out saved);
+            return HoverSettings.TryParse(saved, out original);
+        }
+
+        private void ChangeHover(Func<HoverSettings, HoverSettings> change)
+        {
+            hoverDelayPending = false;
+            hoverDelayTimer.Stop();
+            try {
+                var current = MultiboxWindows.ReadHoverSettings();
+                var desired = change(current);
+                if (!desired.Equals(current)) {
+                    HoverSettings original;
+                    if (!TryReadOriginalHover(out original)) {
+                        var settings = new Dictionary<string, string>(appSettings);
+                        settings[OriginalHoverKey] = current.ToString();
+                        PreferenceFile.Write(configPath, settings);
+                        appSettings = settings;
+                    }
+                    MultiboxWindows.WriteHoverSettings(desired);
+                }
+            }
+            catch (Exception ex) { SetMultiboxResult("Hover settings could not be changed: " + ex.Message); }
+            ReadMultiboxHover();
+        }
+
         private void ReadMultiboxHover()
         {
-            plannerSyncing = true;
+            if (readingHover || IsDisposed || Disposing) return;
+            readingHover = true;
             try {
-                multiboxHover.Checked = MultiboxWindows.ReadHover();
-                uint delay = multiboxHover.Checked ? MultiboxWindows.ReadHoverDelay() : (uint)plannerDesiredDelay;
-                plannerDelay.Value = plannerDesiredDelay = (int)Math.Min(delay, (uint)plannerDelay.Maximum);
-                plannerDelayText.Text = "Hover delay · " + delay + " ms";
-                multiboxHover.Enabled = plannerDelay.Enabled = true;
+                var current = MultiboxWindows.ReadHoverSettings();
+                hoverReadError = null;
+                multiboxHover.Enabled = true;
+                multiboxHover.Checked = current.Enabled;
+                hoverDetails.Visible = current.Enabled;
+                hoverBringToFront.Checked = current.BringToFront;
+                if (!current.Enabled) { hoverDelayPending = false; hoverDelayTimer.Stop(); }
+                if (!hoverDelayPending) {
+                    plannerDelay.Value = (int)Math.Min(current.DelayMs, (uint)plannerDelay.Maximum);
+                    plannerDelayText.Text = HoverDelayCaption(current.DelayMs);
+                    hoverResetDelay.Enabled = current.DelayMs != MultiboxWindows.DefaultHoverDelayMs;
+                }
+                HoverSettings original;
+                hoverRestoreOriginal.Enabled = TryReadOriginalHover(out original) && !current.Equals(original);
             }
             catch (Exception ex) {
-                multiboxHover.Enabled = plannerDelay.Enabled = false;
-                SetMultiboxResult("Windows hover setting unavailable: " + ex.Message);
+                multiboxHover.Enabled = hoverDetails.Visible = hoverRestoreOriginal.Enabled = false;
+                if (hoverReadError != ex.Message) {
+                    hoverReadError = ex.Message;
+                    SetMultiboxResult("Windows hover settings unavailable: " + ex.Message);
+                }
             }
-            finally { plannerSyncing = false; }
+            finally { readingHover = false; }
         }
 
         private static int PlannerMonitorIndex(MonitorSelection.Display wanted, List<MonitorSelection.Display> available)

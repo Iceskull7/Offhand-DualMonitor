@@ -11,21 +11,21 @@ $allowed=@(
  'shcore.dll!GetScaleFactorForMonitor','user32.dll!GetWindowPlacement','user32.dll!SetWindowPlacement',
  'user32.dll!EnumWindows','user32.dll!GetWindowThreadProcessId','user32.dll!GetClassName','user32.dll!IsWindowVisible','user32.dll!IsZoomed',
  'user32.dll!IsIconic','user32.dll!ShowWindow','user32.dll!SetForegroundWindow','user32.dll!GetWindowLong',
- # Read foreground ownership only to decide whether to show a Windows notification.
- 'user32.dll!GetForegroundWindow',
+ # Foreground ownership and a user-requested hover focus snapshot.
+ 'user32.dll!GetForegroundWindow','user32.dll!GetCursorPos','user32.dll!WindowFromPoint','user32.dll!GetAncestor',
  'user32.dll!SetWindowLong','kernel32.dll!SetLastError','kernel32.dll!OpenProcess',
  'kernel32.dll!QueryFullProcessImageName','kernel32.dll!CloseHandle','user32.dll!SetWindowPos',
  'user32.dll!SetWindowRgn','user32.dll!GetWindowRgn','user32.dll!GetClientRect','user32.dll!ClientToScreen','user32.dll!IsHungAppWindow',
  'gdi32.dll!GetRgnBox','gdi32.dll!CreateRectRgn','gdi32.dll!CombineRgn','gdi32.dll!DeleteObject',
  'user32.dll!GetWindowRect','user32.dll!GetSystemMetrics','user32.dll!EnumDisplayDevices',
  'user32.dll!SetThreadDpiAwarenessContext',
- # Windows' per-user hover activation setting; tracking and delay SPI actions are checked below.
+ # Windows' per-user hover activation setting; tracking, delay and stacking SPI actions are checked below.
  'user32.dll!GetTracking','user32.dll!SetTracking',
  'wtsapi32.dll!WTSQuerySessionInformationW','wtsapi32.dll!WTSFreeMemory',
  'wtsapi32.dll!WTSRegisterSessionNotification','wtsapi32.dll!WTSUnRegisterSessionNotification'
 )
 $pattern='\[DllImport\("(?<dll>[^"]+)"(?<args>[^\]]*)\)\]\s*(?:\[return:[^\]]+\]\s*)*(?:public|private|internal)\s+static\s+extern\s+\S+\s+(?<name>\w+)\s*\('
-$denied='\b(ReadProcessMemory|WriteProcessMemory|VirtualAllocEx|CreateRemoteThread|NtReadVirtualMemory|NtWriteVirtualMemory|SetWindowsHookEx|SendInput|SendMessage|PostMessage|SendKeys|keybd_event|mouse_event|GetProcAddress|LoadLibrary|PROCESS_ALL_ACCESS|PROCESS_VM_READ|PROCESS_VM_WRITE)\b'
+$denied='\b(ReadProcessMemory|WriteProcessMemory|VirtualAllocEx|CreateRemoteThread|NtReadVirtualMemory|NtWriteVirtualMemory|SetWindowsHookEx|SetCursorPos|SendInput|SendMessage|PostMessage|SendKeys|keybd_event|mouse_event|GetProcAddress|LoadLibrary|PROCESS_ALL_ACCESS|PROCESS_VM_READ|PROCESS_VM_WRITE)\b'
 # Source/target names and color requests all read DisplayConfigGetDeviceInfo.
 $aliases=@{GetSourceName='DisplayConfigGetDeviceInfo';GetTargetName='DisplayConfigGetDeviceInfo';GetColorInfo='DisplayConfigGetDeviceInfo';GetMonitorInfo='GetMonitorInfoW';MoveFileEx='MoveFileExW';GetTracking='SystemParametersInfoW';SetTracking='SystemParametersInfoW'}
 $found=@();$files=@();$excluded=@();$allSource=''
@@ -55,14 +55,22 @@ $limited=[regex]::Matches($allSource,'NativeMethods\.OpenProcess\(\s*NativeMetho
 if($calls -ne 1 -or $limited -ne 1 -or $allProcessReferences -ne 2){throw 'Process-path query access changed and requires review.'}
 $constant=[regex]::Matches($allSource,'const\s+uint\s+PROCESS_QUERY_LIMITED_INFORMATION\s*=\s*0x1000\s*;').Count
 if($constant -ne 1){throw 'Process query access constant changed.'}
+# Observe the current pointer once and resolve only the top-level window under it.
+if([regex]::Matches($allSource,'\bGetCursorPos\s*\(\s*out\s+point\s*\)').Count -ne 1 -or
+   [regex]::Matches($allSource,'\bWindowFromPoint\s*\(\s*point\s*\)').Count -ne 1 -or
+   [regex]::Matches($allSource,'\bGetAncestor\s*\(\s*hit\s*,\s*2\s*\)').Count -ne 1 -or
+   [regex]::Matches($allSource,'\b(?:GetCursorPos|WindowFromPoint|GetAncestor)\b').Count -ne 6 -or
+   $allSource -match '\bCursor\s*\.\s*Position\s*=(?!=)'){throw 'Pointer observation changed and requires review.'}
 # SystemParametersInfo exposes many unrelated desktop settings. Each wrapper is
-# reviewed for tracking and timeout only, with one declaration and two call sites.
+# reviewed for tracking, timeout and stacking only, with one declaration and three call sites.
 $hoverRead=[regex]::Matches($allSource,'\bGetTracking\s*\(\s*0x1000\s*,\s*0\s*,\s*out\s+enabled\s*,\s*0\s*\)').Count
 $hoverWrite=[regex]::Matches($allSource,'\bSetTracking\s*\(\s*0x1001\s*,\s*0\s*,\s*new\s+UIntPtr\(enabled\s*\?\s*1u\s*:\s*0u\)\s*,\s*0x0001\s*\|\s*0x0002\s*\)').Count
 $delayRead=[regex]::Matches($allSource,'\bGetTracking\s*\(\s*0x2002\s*,\s*0\s*,\s*out\s+delay\s*,\s*0\s*\)').Count
 $delayWrite=[regex]::Matches($allSource,'\bSetTracking\s*\(\s*0x2003\s*,\s*0\s*,\s*new\s+UIntPtr\(delay\)\s*,\s*0x0001\s*\|\s*0x0002\s*\)').Count
-if($hoverRead -ne 1 -or $hoverWrite -ne 1 -or $delayRead -ne 1 -or $delayWrite -ne 1 -or
-   [regex]::Matches($allSource,'\b(?:GetTracking|SetTracking)\b').Count -ne 6){throw 'Windows hover setting access changed and requires review.'}
+$frontRead=[regex]::Matches($allSource,'\bGetTracking\s*\(\s*0x100C\s*,\s*0\s*,\s*out\s+front\s*,\s*0\s*\)').Count
+$frontWrite=[regex]::Matches($allSource,'\bSetTracking\s*\(\s*0x100D\s*,\s*0\s*,\s*new\s+UIntPtr\(front\s*\?\s*1u\s*:\s*0u\)\s*,\s*0x0001\s*\|\s*0x0002\s*\)').Count
+if($frontRead -ne 1 -or $frontWrite -ne 1 -or $hoverRead -ne 1 -or $hoverWrite -ne 1 -or $delayRead -ne 1 -or $delayWrite -ne 1 -or
+   [regex]::Matches($allSource,'\b(?:GetTracking|SetTracking)\b').Count -ne 8){throw 'Windows hover setting access changed and requires review.'}
 if($found.Count -ne $allowed.Count -or @($found|Select-Object -Unique).Count -ne $allowed.Count){throw 'Native import surface changed and requires review.'}
 $receipt=[ordered]@{kind='bounded-source-interaction-audit';files=$files;excludedExperimentalSources=$excluded;nativeImports=$found.Count;
  processPathQuery='PROCESS_QUERY_LIMITED_INFORMATION, executable path only';
