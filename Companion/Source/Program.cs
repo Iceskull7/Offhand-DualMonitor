@@ -4655,6 +4655,20 @@ namespace Offhand.Companion
         internal readonly IntPtr Handle;
         internal readonly string Title, ProcessName;
 
+        internal readonly string TitleCharacterName;
+        internal string AssignedCharacterName = "";
+        internal bool DuplicateLabel;
+        internal string CharacterLabel { get { return AssignedCharacterName.Length != 0 ? AssignedCharacterName : TitleCharacterName; } }
+        internal string DisplayName
+        {
+            get
+            {
+                string label = CharacterLabel;
+                if (label.Length != 0 && !DuplicateLabel) return label;
+                return (label.Length != 0 ? label : (string.IsNullOrEmpty(ProcessName) ? "WoW" : ProcessName)) + " · PID " + Pid;
+            }
+        }
+
         internal WoWClientWindow(int pid, long startedUtcTicks, IntPtr handle, string title, string processName)
         {
             Pid = pid;
@@ -4662,6 +4676,7 @@ namespace Offhand.Companion
             Handle = handle;
             Title = title ?? "";
             ProcessName = processName;
+            TitleCharacterName = CharacterNames.FromTitle(Title, processName);
         }
 
         internal bool SameWindow(WoWClientWindow other)
@@ -4671,7 +4686,7 @@ namespace Offhand.Companion
 
         public override string ToString()
         {
-            return "PID " + Pid + " · " + (Title.Length == 0 ? ProcessName : Title + " · " + ProcessName);
+            return DisplayName;
         }
     }
 
@@ -8272,15 +8287,17 @@ namespace Offhand.Companion
 
         private TableLayoutPanel CreateClientPicker()
         {
-            var row = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, AutoSize = true,
+            var row = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, Padding = Padding.Empty, BackColor = cBg };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var clientPickerLabel = new Label { Text = "WoW client", ForeColor = cText, AutoSize = true,
                 Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) };
             cmbWowClient = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill,
                 AccessibleName = "WoW client", Margin = Padding.Empty, MaxDropDownItems = 12 };
             CompanionUi.StyleCombo(cmbWowClient);
+            cmbWowClient.DropDown += (s, e) => FitCharacterDropDown(cmbWowClient);
             // The native dropdown can be taller than the row's preferred height.
             row.MinimumSize = new Size(0, cmbWowClient.Height);
             cmbWowClient.SizeChanged += (s, e) => row.MinimumSize = new Size(0, cmbWowClient.Height);
@@ -8293,9 +8310,11 @@ namespace Offhand.Companion
                 if (choice == null) lastShownClient = null;
                 SelectClient(choice);
             };
-            uiToolTips.SetToolTip(cmbWowClient, "Select the running WoW window for Span and Restore. The PID identifies its process in Task Manager.");
+            uiToolTips.SetToolTip(cmbWowClient, "Select the character to use for Span and Restore. Use Character names to identify an unnamed window.");
             row.Controls.Add(clientPickerLabel, 0, 0);
             row.Controls.Add(cmbWowClient, 1, 0);
+            var names = CreateCharacterNamesButton(() => cmbWowClient.SelectedItem as WoWClientWindow);
+            row.Controls.Add(names, 2, 0);
             return row;
         }
 
@@ -8322,7 +8341,7 @@ namespace Offhand.Companion
             if (selected != null) lastShownClient = selected;
             bool lost = lastShownClient != null && !choices.Exists(window => window.SameWindow(lastShownClient));
             string prompt = selected != null ? "No client selected"
-                : lost ? "PID " + lastShownClient.Pid + " closed · choose a client"
+                : lost ? lastShownClient.DisplayName + " closed · choose a client"
                 : choices.Count == 0 ? "Waiting for a WoW window…"
                 : "Choose a WoW client (" + choices.Count + " available)";
             int selectedIndex = selected == null ? 0 : choices.FindIndex(w => w.SameWindow(selected)) + 1;
@@ -8330,7 +8349,7 @@ namespace Offhand.Companion
             for (int i = 0; !changed && i < choices.Count; ++i)
             {
                 var displayed = cmbWowClient.Items[i + 1] as WoWClientWindow;
-                changed = displayed == null || !choices[i].SameWindow(displayed) || choices[i].ToString() != displayed.ToString();
+                changed = displayed == null || !choices[i].SameWindow(displayed) || choices[i].DisplayName != displayed.DisplayName;
             }
             if (changed)
             {
@@ -9817,26 +9836,25 @@ namespace Offhand.Companion
         {
             processCount = 0;
             var clients = new List<WoWClientWindow>();
+            var observedProcesses = new HashSet<int>();
+            bool complete = true;
             foreach (string processName in WoWClientWindow.ProcessNames)
             {
                 Process[] candidates;
                 try { candidates = Process.GetProcessesByName(processName); }
-                catch (System.ComponentModel.Win32Exception) { continue; }
+                catch (System.ComponentModel.Win32Exception) { complete = false; continue; }
                 foreach (Process candidate in candidates)
                 {
                     using (candidate)
                     {
                         try
                         {
+                            observedProcesses.Add(candidate.Id);
                             if (candidate.SessionId != currentSessionId) continue;
                             // A process without a window still owns its SavedVariables.
                             processCount++;
-                            IntPtr handle = NativeMethods.GameWindowHandle(candidate);
-                            if (handle == IntPtr.Zero) continue;
-                            var client = new WoWClientWindow(candidate.Id, candidate.StartTime.ToUniversalTime().Ticks,
-                                handle, handle == candidate.MainWindowHandle ? candidate.MainWindowTitle : candidate.ProcessName,
-                                candidate.ProcessName);
-                            if (IsLiveClient(candidate, client)) clients.Add(client);
+                            var client = CharacterNames.ReadClient(candidate);
+                            if (client != null) clients.Add(client);
                         }
                         catch (InvalidOperationException) { } // exited during enumeration
                         catch (System.ComponentModel.Win32Exception) { } // unavailable to this user
@@ -9847,6 +9865,8 @@ namespace Offhand.Companion
                 int order = a.StartedUtcTicks.CompareTo(b.StartedUtcTicks);
                 return order != 0 ? order : a.Pid.CompareTo(b.Pid);
             });
+            if (CharacterNames.Apply(clients, appSettings, complete ? observedProcesses : null))
+                characterNamesNeedSave = true;
             return clients;
         }
 
@@ -9869,6 +9889,7 @@ namespace Offhand.Companion
         {
             int processCount;
             var clients = DiscoverClients(out processCount);
+            if (characterNamesNeedSave) { characterNamesNeedSave = false; SaveConfig(); }
             anyRecognizedProcess = processCount > 0;
             var selected = clientSelection.Resolve(clients, anyRecognizedProcess);
             // All of these caches belong to one particular process AND window. A recycled PID

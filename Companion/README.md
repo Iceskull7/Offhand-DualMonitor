@@ -166,8 +166,9 @@ snapshot, and the optional Forever recovery bridge.
 ## Choosing a running WoW client
 
 When several WoW clients are open on your desktop, use **WoW client** above **Span WoW Now** to select
-the window you want to extend. The list shows the window title, process name and PID. If the titles match,
-you can find the PID on the **Details** tab in Windows Task Manager. **Span WoW Now**, **Restore Window**
+the window you want to extend. A named window appears by character in both client pickers and on the monitor map.
+For generic titles, open **Character names**, use **Pick in WoW** to identify the window, and select or enter its character.
+The process ID helps distinguish unnamed clients or duplicate labels. **Span WoW Now**, **Restore Window**
 and automatic spanning use that selection. Restore a spanned window before choosing another one.
 
 With a single running client, the Companion can select it automatically. If a client you explicitly chose

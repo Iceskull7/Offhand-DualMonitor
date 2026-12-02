@@ -164,6 +164,11 @@ It performs the following operations:
 
 - Enumerates known World of Warcraft processes and their visible top-level
   windows.
+- Displays character labels from those windows' public captions or from names
+  the user assigns to an individual running window. **Pick in WoW** reads the
+  foreground window after the user activates it. Character suggestions use the
+  realm and character folder names in the selected installation's `WTF\Account`
+  directory. Manual assignments are stored in the user's local Companion preferences.
 - Changes the selected WoW window's border style, position, dimensions, and
   clipping region across the displays selected by the user.
 - In the fork's **Multibox** tab, **Apply layout** moves the WoW windows

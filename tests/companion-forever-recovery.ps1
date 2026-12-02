@@ -28,6 +28,9 @@ try {
             if (Test-Path -LiteralPath (Join-Path $SourceDirectory 'MultiboxDashboard.cs')) {
                 $names += 'MultiboxDashboard.cs','MultiboxMonitorMap.cs','MultiboxWindows.cs'
             }
+            if (Test-Path -LiteralPath (Join-Path $SourceDirectory 'CharacterNames.cs')) {
+                $names += 'CharacterNames.cs','CharacterRoster.cs','CharacterNamesDialog.cs'
+            }
             $sources += $names | ForEach-Object { (Get-Item -LiteralPath (Join-Path $SourceDirectory $_)).FullName }
         } else {
             $sources += & "$PSScriptRoot/../Companion/Get-ProductionSources.ps1"

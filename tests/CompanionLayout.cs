@@ -1112,6 +1112,77 @@ namespace Offhand.Companion
             Console.WriteLine("PASS: native hover controls, 30 ms activation, stacking, settled slider, external refresh and exact restore.");
         }
 
+        private static void OpenAndCloseNameEditor(Form owner, Button entry)
+        {
+            bool opened = false;
+            owner.BeginInvoke(new Action(() => {
+                var editor = Application.OpenForms.OfType<CharacterNamesDialog>().SingleOrDefault();
+                if (editor != null) {
+                    opened = editor.Modal && editor.Owner == owner;
+                    One<Button>(editor, button => button.Text == "Close").PerformClick();
+                }
+            }));
+            entry.PerformClick();
+            if (!opened) throw new Exception("The dashboard action did not open the character name editor.");
+        }
+
+        private static void CheckCharacterNamesDialog()
+        {
+            using (var first = new Form { Text = "World of Warcraft", ShowInTaskbar = false })
+            using (var second = new Form { Text = "World of Warcraft", ShowInTaskbar = false })
+            using (var process = System.Diagnostics.Process.GetCurrentProcess()) {
+                first.Show();
+                second.Show();
+                long started = process.StartTime.ToUniversalTime().Ticks;
+                var names = new Dictionary<string, string>();
+                Func<List<WoWClientWindow>> scan = () => {
+                    var clients = new List<WoWClientWindow> {
+                        new WoWClientWindow(process.Id, started, first.Handle, "World of Warcraft", "Wow"),
+                        new WoWClientWindow(process.Id, started, second.Handle, "WoW - Aria", "Wow")
+                    };
+                    CharacterNames.Apply(clients, names);
+                    return clients;
+                };
+                var initial = scan();
+                using (var dialog = new CharacterNamesDialog(scan,
+                    w => new List<string> { w.SameWindow(initial[0]) ? "Orion-Realm" : "Lyra-Realm" },
+                    (w, name) => CharacterNames.Assign(w, name, names), initial[0])) {
+                    dialog.Show();
+                    var windows = One<ComboBox>(dialog, box => box.AccessibleName == "Running WoW client");
+                    var editor = One<ComboBox>(dialog, box => box.AccessibleName == "Character name and realm");
+                    var pick = One<Button>(dialog, button => button.Text == "Pick in WoW");
+                    var save = One<Button>(dialog, button => button.Text == "Save name");
+                    var clear = One<Button>(dialog, button => button.Text == "Use window title");
+                    if (!initial[0].SameWindow(windows.SelectedItem as WoWClientWindow) || editor.Text != "" ||
+                        editor.Items.Count != 1 || save.Enabled || clear.Enabled)
+                        throw new Exception("The name editor must start on the requested window without guessing a character.");
+
+                    pick.PerformClick();
+                    second.Activate();
+                    WaitForHover(() => pick.Enabled, "Picking the active character window did not finish.");
+                    if (!initial[1].SameWindow(windows.SelectedItem as WoWClientWindow) || Form.ActiveForm != second ||
+                        editor.Text != "Aria" || !editor.Items.Contains("Lyra-Realm") || editor.Items.Contains("Orion-Realm"))
+                        throw new Exception("Foreground picking must select the exact HWND and load its suggestions without stealing focus. " +
+                            One<Label>(dialog, label => label.AccessibleName == "Character name status").Text +
+                            "; selected=" + windows.SelectedIndex + ", name=" + editor.Text + ", focused=" + (Form.ActiveForm == second) +
+                            ", wanted=" + second.Handle + ", foreground=" + NativeMethods.GetForegroundWindow());
+                    dialog.Activate();
+                    editor.SelectedItem = "Lyra-Realm";
+                    save.PerformClick();
+                    if (scan()[1].DisplayName != "Lyra-Realm" || !clear.Enabled)
+                        throw new Exception("Selecting a roster suggestion must name the selected live window.");
+                    editor.Text = "Mythra-Silvermoon";
+                    save.PerformClick();
+                    if (scan()[1].DisplayName != "Mythra-Silvermoon" || scan()[0].AssignedCharacterName != "")
+                        throw new Exception("Typing a name must update only the selected live window.");
+                    clear.PerformClick();
+                    if (scan()[1].DisplayName != "Aria" || editor.Text != "Aria" || clear.Enabled)
+                        throw new Exception("Use window title must clear the override and redisplay the current title.");
+                }
+            }
+            Console.WriteLine("PASS: character name picker, typed names, installation suggestions and reset to window title.");
+        }
+
         private static void CheckMultiboxPage()
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1124,11 +1195,15 @@ namespace Offhand.Companion
                 if (timer != null) timer.Stop();
                 Application.DoEvents();
                 var original = form.Bounds;
+                var setupNames = One<Button>(form, button => button.Visible && button.AccessibleName == "Edit character names");
                 var tab = One<Button>(form, button => button.AccessibleName == "Multibox tab");
                 tab.PerformClick();
                 form.ClientSize = new Size(1280, 900);
                 Application.DoEvents();
                 var planner = One<TableLayoutPanel>(form, panel => panel.AccessibleName == "Multibox window layouts");
+                var multiboxNames = One<Button>(planner, button => button.AccessibleName == "Edit character names");
+                if (setupNames.Visible || !multiboxNames.Visible)
+                    throw new Exception("Both the main client selector and the Multibox planner must expose the name editor.");
                 var map = One<MultiboxMonitorMap>(planner, control => true);
                 var delay = One<TrackBar>(planner, bar => bar.AccessibleName == "Hover delay");
                 var hover = One<CheckBox>(planner, box => box.Text == "Hover to activate windows");
@@ -1154,11 +1229,15 @@ namespace Offhand.Companion
                     PlannerDisplay(3, "Right", 1920, 1920)
                 };
                 var selection = (WoWClientSelection)type.GetField("clientSelection", flags).GetValue(form);
-                var refreshRows = type.GetMethod("RefreshMultiboxRows", flags);
+                var names = new Dictionary<string, string>();
+                var refreshPicker = type.GetMethod("RefreshClientPicker", flags);
                 Action refresh = () => {
+                    // A discovery poll creates a fresh object for each live window.
+                    roster = roster.ConvertAll(w => new WoWClientWindow(w.Pid, w.StartedUtcTicks, w.Handle, w.Title, w.ProcessName));
+                    CharacterNames.Apply(roster, names);
                     type.GetField("knownClients", flags).SetValue(form, roster);
                     type.GetField("uiDisplays", flags).SetValue(form, displays);
-                    refreshRows.Invoke(form, new object[] { roster, selection.Current });
+                    refreshPicker.Invoke(form, new object[] { roster, selection.Current });
                     LayoutAll(form);
                 };
                 type.GetField("remoteState", flags).SetValue(form, RemoteDesktop.State.Local);
@@ -1205,7 +1284,36 @@ namespace Offhand.Companion
                     savePreview();
 
                 selection.Select(roster[1]);
+                var mainPicker = One<ComboBox>(form, box => box.AccessibleName == "WoW client");
+                Action<int, string> checkNames = (index, expected) => {
+                    var item = roster[index];
+                    var slotPicker = client(index + 1);
+                    var currentScene = (List<MultiboxMonitorMap.MapItem>)typeof(MultiboxMonitorMap).GetField("items", flags).GetValue(map);
+                    var rectangle = currentScene.Single(tile => tile.Slot != null && tile.Slot.Number == index + 1);
+                    if (mainPicker.GetItemText(mainPicker.Items[index + 1]) != expected ||
+                        slotPicker.GetItemText(slotPicker.SelectedItem) != expected || rectangle.Slot.Label != expected ||
+                        !item.SameWindow(slotPicker.SelectedItem as WoWClientWindow))
+                        throw new Exception("Main picker, slot " + (index + 1) + " and monitor map must show '" + expected +
+                            "' for the same live window. Actual labels: " + mainPicker.GetItemText(mainPicker.Items[index + 1]) +
+                            ", " + slotPicker.GetItemText(slotPicker.SelectedItem) + ", " + rectangle.Slot.Label);
+                };
+                CharacterNames.Assign(roster[1], "Sylva-Ravencrest", names);
                 refresh();
+                checkNames(1, "Sylva-Ravencrest");
+                CharacterNames.Assign(roster[0], "Sylva-Ravencrest", names);
+                refresh();
+                for (int i = 0; i < 2; i++) {
+                    if (!roster[i].DisplayName.StartsWith("Sylva-Ravencrest", StringComparison.Ordinal) ||
+                        !roster[i].DisplayName.Contains(roster[i].Pid.ToString()))
+                        throw new Exception("Duplicate characters must remain name-first and distinguishable: " + roster[i].DisplayName);
+                    checkNames(i, roster[i].DisplayName);
+                }
+                CharacterNames.Assign(roster[1], "Lyra-Silvermoon", names);
+                refresh();
+                checkNames(0, "Sylva-Ravencrest");
+                checkNames(1, "Lyra-Silvermoon");
+                if (!selection.Current.SameWindow(mainPicker.SelectedItem as WoWClientWindow) || monitor(2).SelectedIndex != 2)
+                    throw new Exception("Updating the characters' names changed the selected main window or its monitor assignment.");
                 var mouseDown = typeof(MultiboxMonitorMap).GetMethod("OnMouseDown", flags);
                 var slotTwo = scene.Single(item => item.Slot != null && item.Slot.Number == 2).Area;
                 var displayThree = scene.Single(item => item.Slot == null && item.MonitorIndex == 2).Header;
@@ -1225,10 +1333,12 @@ namespace Offhand.Companion
                 if (monitor(3).Items.Count != 3 || monitor(3).SelectedIndex != 0 || monitor(1).SelectedIndex != 1)
                     throw new Exception("Unplugging a monitor must clear its target while preserving connected targets.");
 
+                OpenAndCloseNameEditor(form, multiboxNames);
                 One<Button>(form, button => button.AccessibleName == "Setup tab").PerformClick();
                 Application.DoEvents();
                 if (Math.Abs(form.Width - original.Width) > 2)
                     throw new Exception("Leaving the wide planner did not restore the original dashboard width.");
+                OpenAndCloseNameEditor(form, setupNames);
             }
             Console.WriteLine("PASS: native three-client planner, independent selection, layouts, mappings, refresh, unplug and dashboard width");
         }
@@ -1255,7 +1365,11 @@ namespace Offhand.Companion
                 typeof(CompanionForm).GetField(field, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
                     .SetValue(null, isolated);
             AppDomain.CurrentDomain.ProcessExit += (sender, args) => { if (System.IO.File.Exists(isolated)) System.IO.File.Delete(isolated); };
-            if (options.Length == 1 && options[0] == "--multibox") { CheckMultiboxPage(); return; }
+            if (options.Length == 1 && options[0] == "--multibox") {
+                CheckMultiboxPage();
+                CheckCharacterNamesDialog();
+                return;
+            }
             CheckDashboardTrayMenuDisposal();
             CheckDisposedPolling();
             if (options.Length == 1 && options[0] == "--disposed-polling") return;

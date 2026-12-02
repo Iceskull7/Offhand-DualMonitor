@@ -18,7 +18,8 @@ $core=$matches[1];$release=if($matches.ContainsKey(2)){$matches[2]}else{''}
 $runtime='Offhand-Companion-v'+$version+'.zip'
 if((Get-FileHash (Join-Path $native Offhand.exe)).Hash -ne $receipt.binarySha256 -or
     (Get-FileHash (Join-Path $native $runtime)).Hash -ne $receipt.archiveSha256){throw 'Candidate artifact drift.'}
-$inputs=@{programSha256='Program.cs';layoutDocumentSha256='LayoutDocument.cs';layoutServiceSha256='WorkspaceLayoutService.cs';multiboxWindowsSha256='MultiboxWindows.cs';multiboxDashboardSha256='MultiboxDashboard.cs';multiboxMonitorMapSha256='MultiboxMonitorMap.cs';flexibleEditorSha256='FlexibleWorkspaceEditor.cs';appManifestSha256='app.manifest'}
+$inputs=@{programSha256='Program.cs';layoutDocumentSha256='LayoutDocument.cs';layoutServiceSha256='WorkspaceLayoutService.cs';multiboxWindowsSha256='MultiboxWindows.cs';multiboxDashboardSha256='MultiboxDashboard.cs';multiboxMonitorMapSha256='MultiboxMonitorMap.cs';
+    characterNamesSha256='CharacterNames.cs';characterRosterSha256='CharacterRoster.cs';characterNamesDialogSha256='CharacterNamesDialog.cs';flexibleEditorSha256='FlexibleWorkspaceEditor.cs';appManifestSha256='app.manifest'}
 foreach($key in $inputs.Keys){if((Get-FileHash (Join-Path $root ('Companion/Source/'+$inputs[$key]))).Hash -ne $receipt.$key){throw ('Source drift: '+$key)}}
 $stage=Join-Path $output staging
 $addon=Join-Path $stage Offhand

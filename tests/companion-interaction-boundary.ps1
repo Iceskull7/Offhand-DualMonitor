@@ -52,6 +52,11 @@ try {
  Reject ($windows.Replace('EntryPoint = "SystemParametersInfoW"','EntryPoint = "DifferentExport"')) 'entry point';$checks++
  Reject ($windows+"`nvoid ExtraDesktopWrite() { SetTracking(0x1003, 0, IntPtr.Zero, 0); }") 'hover setting access changed';$checks++
  [IO.File]::WriteAllText($path,$windows,[Text.UTF8Encoding]::new($false))
+ $path=Join-Path $fixture CharacterNames.cs
+ $names=[IO.File]::ReadAllText($path)
+ Reject ($names.Replace('GetWindowTextW(gameWindow,','GetWindowTextW(NativeMethods.GetForegroundWindow(),')) 'Game caption access changed';$checks++
+ Reject ($names.Replace('owner != process.Id','false')) 'Game caption access changed';$checks++
+ [IO.File]::WriteAllText($path,$names,[Text.UTF8Encoding]::new($false))
  & $audit -SourceDirectory $fixture
  Write-Output ('PASS: '+$checks+' changed process/input/import boundaries rejected; baseline accepted.')
 } finally {

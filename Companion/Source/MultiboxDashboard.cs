@@ -187,6 +187,9 @@ namespace Offhand.Companion
             squadRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
             squadRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43));
             PlannerAdd(squad, squadRows);
+            var names = CreateCharacterNamesButton(() => plannerSelected < plannerSlots.Count ? plannerSlots[plannerSelected].Client : null);
+            names.Margin = new Padding(0, 4, 0, 4);
+            PlannerAdd(squad, names);
             AddHoverControls(squad);
             multiboxTitles = new CheckBox { Text = "Remove Title Bars", AutoSize = true, ForeColor = PlannerText, Margin = new Padding(0, 3, 0, 8) };
             PlannerAdd(squad, multiboxTitles);
@@ -445,7 +448,7 @@ namespace Offhand.Companion
             var displays = uiDisplays ?? new List<MonitorSelection.Display>();
             bool changed = !MonitorSelection.SameDisplays(plannerDisplays, displays) || plannerClients.Count != clients.Count;
             for (int i = 0; !changed && i < clients.Count; ++i)
-                changed = !clients[i].SameWindow(plannerClients[i]) || clients[i].Title != plannerClients[i].Title;
+                changed = !clients[i].SameWindow(plannerClients[i]) || clients[i].DisplayName != plannerClients[i].DisplayName;
             if (changed || !plannerInitialized) {
                 plannerDisplays = new List<MonitorSelection.Display>(displays);
                 plannerClients = new List<WoWClientWindow>(clients);
@@ -499,11 +502,8 @@ namespace Offhand.Companion
                     slot.Badge.Click += (sender, args) => { plannerSelected = index; UpdatePlannerView(); };
                     slot.ClientPicker = PlannerCombo("Client for slot " + number);
                     slot.MonitorPicker = PlannerCombo("Monitor for slot " + number);
-                    CompanionUi.StyleCombo(slot.ClientPicker, (item, edit) => {
-                        var client = item as WoWClientWindow;
-                        if (client == null) return item.ToString();
-                        return (string.IsNullOrWhiteSpace(client.Title) ? client.ProcessName : client.Title) + " · " + client.Pid;
-                    });
+                    CompanionUi.StyleCombo(slot.ClientPicker);
+                    slot.ClientPicker.DropDown += (sender, args) => FitCharacterDropDown(slot.ClientPicker);
                     CompanionUi.StyleCombo(slot.MonitorPicker);
                     slot.ClientPicker.SelectedIndexChanged += (sender, args) => {
                         if (plannerSyncing) return;
@@ -582,8 +582,7 @@ namespace Offhand.Companion
                 for (int n = 0; n < assigned.Count; n++) {
                     var slot = assigned[n];
                     int number = plannerSlots.IndexOf(slot) + 1;
-                    string caption = slot.Client == null ? "Slot " + number :
-                        string.IsNullOrWhiteSpace(slot.Client.Title) ? slot.Client.ProcessName : slot.Client.Title;
+                    string caption = slot.Client == null ? "Slot " + number : slot.Client.DisplayName;
                     result.Add(new MultiboxMonitorMap.Slot { Number = number, MonitorIndex = i, Bounds = bounds[n], Label = caption });
                 }
             }

@@ -9,7 +9,7 @@ $allowed=@(
  'kernel32.dll!MoveFileEx','user32.dll!GetDisplayConfigBufferSizes','user32.dll!QueryDisplayConfig',
  'user32.dll!GetSourceName','user32.dll!GetTargetName','user32.dll!GetColorInfo','user32.dll!MonitorFromRect','user32.dll!GetMonitorInfo',
  'shcore.dll!GetScaleFactorForMonitor','user32.dll!GetWindowPlacement','user32.dll!SetWindowPlacement',
- 'user32.dll!EnumWindows','user32.dll!GetWindowThreadProcessId','user32.dll!GetClassName','user32.dll!IsWindowVisible','user32.dll!IsZoomed',
+ 'user32.dll!GetWindowTextW','user32.dll!EnumWindows','user32.dll!GetWindowThreadProcessId','user32.dll!GetClassName','user32.dll!IsWindowVisible','user32.dll!IsZoomed',
  'user32.dll!IsIconic','user32.dll!ShowWindow','user32.dll!SetForegroundWindow','user32.dll!GetWindowLong',
  # Foreground ownership and a user-requested hover focus snapshot.
  'user32.dll!GetForegroundWindow','user32.dll!GetCursorPos','user32.dll!WindowFromPoint','user32.dll!GetAncestor',
@@ -61,6 +61,10 @@ if([regex]::Matches($allSource,'\bGetCursorPos\s*\(\s*out\s+point\s*\)').Count -
    [regex]::Matches($allSource,'\bGetAncestor\s*\(\s*hit\s*,\s*2\s*\)').Count -ne 1 -or
    [regex]::Matches($allSource,'\b(?:GetCursorPos|WindowFromPoint|GetAncestor)\b').Count -ne 6 -or
    $allSource -match '\bCursor\s*\.\s*Position\s*=(?!=)'){throw 'Pointer observation changed and requires review.'}
+# The character label reads the recognized game's caption after its owner PID check.
+if([regex]::Matches($allSource,'\bGetWindowTextW\b').Count -ne 2 -or
+   [regex]::Matches($allSource,'GetWindowTextW\(gameWindow, caption, caption\.Capacity\)').Count -ne 1 -or
+   $allSource -notmatch 'gameWindow = NativeMethods\.GameWindowHandle\(process\);\s*uint owner;\s*if \(gameWindow == IntPtr.Zero \|\| NativeMethods\.GetWindowThreadProcessId\(gameWindow, out owner\) == 0\s*\|\| owner != process\.Id\) return null;'){throw 'Game caption access changed and requires review.'}
 # SystemParametersInfo exposes many unrelated desktop settings. Each wrapper is
 # reviewed for tracking, timeout and stacking only, with one declaration and three call sites.
 $hoverRead=[regex]::Matches($allSource,'\bGetTracking\s*\(\s*0x1000\s*,\s*0\s*,\s*out\s+enabled\s*,\s*0\s*\)').Count

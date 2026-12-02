@@ -4,7 +4,11 @@ $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $output = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-multibox-' + [guid]::NewGuid().ToString('N') + '.exe')
 $layoutTest = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-multibox-ui-' + [guid]::NewGuid().ToString('N') + '.exe')
 $hoverTest = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-multibox-hover-' + [guid]::NewGuid().ToString('N') + '.exe')
+$rosterTest = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-character-roster-' + [guid]::NewGuid().ToString('N') + '.exe')
 try {
+    & $compiler /nologo /target:exe /main:Offhand.Companion.CompanionCharacterRosterTest "/out:$rosterTest" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1") (Join-Path $PSScriptRoot 'CompanionCharacterRoster.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Character roster fixture compilation failed.' }
+    Invoke-CompanionFixture 'Character names from the selected installation' $rosterTest
     & $compiler /nologo /target:exe /main:Offhand.Companion.CompanionMultiboxTest "/out:$output" /r:System.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1") (Join-Path $PSScriptRoot 'CompanionMultibox.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Multibox fixture compilation failed.' }
     Invoke-CompanionFixture 'Multibox window management' $output
@@ -19,6 +23,7 @@ try {
     Write-CompanionFailure $_.Exception.Message
     throw
 } finally {
+    if (Test-Path -LiteralPath $rosterTest) { Remove-Item -LiteralPath $rosterTest }
     if (Test-Path -LiteralPath $hoverTest) { Remove-Item -LiteralPath $hoverTest }
     if (Test-Path -LiteralPath $layoutTest) { Remove-Item -LiteralPath $layoutTest }
     if (Test-Path -LiteralPath $output) { Remove-Item -LiteralPath $output }

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
@@ -28,14 +30,16 @@ namespace Offhand.Companion
 
         internal static void ShowTestWindow()
         {
-            using (var form = new TestWindow { Text = "Offhand test client" })
+            using (var form = new TestWindow { Text = Environment.GetEnvironmentVariable("OFFHAND_FIXTURE_CLIENT_TITLE") ?? "World of Warcraft" })
                 Application.Run(form);
         }
 
-        private static WoWClientWindow StartWindow(System.Collections.Generic.List<Process> children, string processName, string executable = null)
+        private static WoWClientWindow StartWindow(System.Collections.Generic.List<Process> children, string processName, string executable = null, string title = null)
         {
-            var child = Process.Start(new ProcessStartInfo(executable ?? Assembly.GetExecutingAssembly().Location, "--test-client-window")
-                { UseShellExecute = false, CreateNoWindow = true });
+            var start = new ProcessStartInfo(executable ?? Assembly.GetExecutingAssembly().Location, "--test-client-window")
+                { UseShellExecute = false, CreateNoWindow = true };
+            if (title != null) start.EnvironmentVariables["OFFHAND_FIXTURE_CLIENT_TITLE"] = title;
+            var child = Process.Start(start);
             children.Add(child);
             var timer = Stopwatch.StartNew();
             while (child.MainWindowHandle == IntPtr.Zero && !child.HasExited && timer.ElapsedMilliseconds < 10000)
@@ -48,10 +52,42 @@ namespace Offhand.Companion
                 child.MainWindowTitle, processName ?? child.ProcessName);
         }
 
+        private static void NativeCharacterAssignments(List<Process> children, string directory)
+        {
+            const string title = "Lúmina雪 - World of Warcraft";
+            Directory.CreateDirectory(directory);
+            string executable = Path.Combine(directory, "Wow.exe");
+            File.Copy(Assembly.GetExecutingAssembly().Location, executable);
+            Check(CharacterNames.ReadClient(children[0]) == null, "A foreign process with the same generic WoW title is rejected");
+            var first = StartWindow(children, null, executable, title);
+            var firstProcess = children[children.Count - 1];
+            var second = StartWindow(children, null, executable, "World of Warcraft");
+            var secondProcess = children[children.Count - 1];
+            var a = CharacterNames.ReadClient(firstProcess);
+            var b = CharacterNames.ReadClient(secondProcess);
+            Check(first.SameWindow(a) && a.Title == title && a.DisplayName == "Lúmina雪",
+                "ReadClient uses the Unicode caption from the recognized window with the correct PID, start time and HWND");
+            Check(second.SameWindow(b) && string.IsNullOrEmpty(b.TitleCharacterName) && b.DisplayName.Contains(b.Pid.ToString()),
+                "ReadClient keeps a PID fallback on a recognized process with a generic title");
+            var preferences = new Dictionary<string, string>();
+            CharacterNames.Assign(a, "Arthas", preferences);
+            CharacterNames.Assign(b, "Arthas", preferences);
+            var fresh = new[] { CharacterNames.ReadClient(secondProcess), CharacterNames.ReadClient(firstProcess) };
+            CharacterNames.Apply(fresh, preferences);
+            Check(a.SameWindow(fresh[1]) && b.SameWindow(fresh[0]) && fresh[0].CharacterLabel == "Arthas"
+                && fresh[1].CharacterLabel == "Arthas" && fresh[0].DisplayName != fresh[1].DisplayName,
+                "Same-name real windows remain distinct after discovery");
+            foreach (var client in fresh)
+                using (var live = CompanionForm.OpenLiveClient(client))
+                    Check(live != null && live.MainWindowHandle == client.Handle && live.Id == client.Pid,
+                        "The named entry still resolves the exact live window");
+        }
+
         // This read-only test reopens only processes launched by the fixture. It never starts the Companion dashboard.
         internal static void NativeResolution()
         {
-            var children = new System.Collections.Generic.List<Process>();
+            var children = new List<Process>();
+            string directory = Path.Combine(Path.GetTempPath(), "Offhand-named-window-" + Guid.NewGuid().ToString("N"));
             try
             {
                 var clients = new WoWClientWindow[2];
@@ -101,7 +137,8 @@ namespace Offhand.Companion
                 Check(deselected.FollowCoARelaunch(new[] { launch }, 1) == null, "Explicit deselection cancels following");
                 Check(selection.Resolve(new[] { launch }, true) == null && launch.SameWindow(selection.FollowCoARelaunch(new[] { launch }, 1)),
                     "A fresh launch of the restored executable becomes the selected window");
-                Console.WriteLine("PASS: native client identity and same-install CoA relaunch checks");
+                NativeCharacterAssignments(children, directory);
+                Console.WriteLine("PASS: native client identity, Unicode character captions, same-name assignments and same-install CoA relaunch checks");
             }
             finally
             {
@@ -113,11 +150,97 @@ namespace Offhand.Companion
                         child.WaitForExit();
                     }
                 }
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
             }
+        }
+
+        private static void CharacterLabelCases()
+        {
+            var tank = Client(100, 1, 50, "WoW - Lúmina");
+            var healer = Client(200, 2, 60, "World of Warcraft");
+            var other = Client(300, 3, 70, "Sylva - World of Warcraft");
+            var settings = new Dictionary<string, string> { { "UnrelatedPreference", "keep" } };
+            CharacterNames.Apply(new[] { tank, healer, other }, settings);
+            Check(tank.TitleCharacterName == "Lúmina" && tank.CharacterLabel == "Lúmina" && tank.DisplayName == "Lúmina",
+                "A character-bearing title supplies the label without a PID");
+            Check(other.TitleCharacterName == "Sylva" && other.DisplayName == "Sylva",
+                "A game suffix is removed from the title");
+            Check(string.IsNullOrEmpty(healer.CharacterLabel) && healer.DisplayName.Contains("200"),
+                "A generic game title keeps a PID fallback");
+
+            CharacterNames.Assign(healer, "LÚMINA", settings);
+            CharacterNames.Apply(new[] { healer, tank }, settings);
+            Check(tank.DisplayName.Contains("100") && healer.DisplayName.Contains("200") && healer.AssignedCharacterName == "LÚMINA",
+                "A manually chosen duplicate title is disambiguated case-insensitively");
+            CharacterNames.Apply(new[] { tank }, settings);
+            Check(tank.DisplayName == "Lúmina", "Unique names lose the PID suffix when a duplicate disappears");
+
+            string directory = Path.Combine(Path.GetTempPath(), "Offhand-character-labels-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string path = Path.Combine(directory, "settings.ini");
+                PreferenceFile.Write(path, settings);
+                var restored = PreferenceFile.Read(path);
+                var freshHealer = Client(200, 2, 60, "World of Warcraft");
+                var freshTank = Client(100, 1, 50, "WoW - Lúmina");
+                CharacterNames.Apply(new[] { freshHealer, freshTank }, restored);
+                Check(freshHealer.AssignedCharacterName == "LÚMINA" && freshHealer.DisplayName.Contains("200")
+                    && freshTank.DisplayName.Contains("100") && restored["UnrelatedPreference"] == "keep",
+                    "Restarting Companion recovers the assignment for the same running window after a missed scan");
+                CharacterNames.Assign(freshHealer, "Mira", restored);
+                CharacterNames.Apply(new[] { freshTank, freshHealer }, restored);
+                Check(freshHealer.DisplayName == "Mira" && freshTank.DisplayName == "Lúmina",
+                    "Relabeling one running client updates its entry and the former duplicate");
+                CharacterNames.Assign(freshHealer, "", restored);
+                CharacterNames.Apply(new[] { freshHealer }, restored);
+                Check(string.IsNullOrEmpty(freshHealer.AssignedCharacterName) && freshHealer.DisplayName.Contains("200")
+                    && restored.Count == 1, "Clearing an assignment restores the fallback and preserves unrelated preferences");
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+
+            foreach (var replacement in new[] {
+                Client(200, 9, 60, "World of Warcraft"), Client(200, 2, 61, "World of Warcraft"),
+                Client(201, 9, 60, "World of Warcraft")
+            })
+            {
+                var old = new Dictionary<string, string>();
+                CharacterNames.Assign(healer, "My healer", old);
+                CharacterNames.Apply(new[] { replacement }, old);
+                Check(string.IsNullOrEmpty(replacement.AssignedCharacterName), "A recycled PID or HWND cannot inherit a character");
+            }
+            var presence = new Dictionary<string, string>();
+            CharacterNames.Assign(healer, "Mira", presence);
+            Check(!CharacterNames.Apply(new WoWClientWindow[0], presence, new HashSet<int> { healer.Pid })
+                && presence.Count == 1, "A still-running process with a temporarily missing window keeps its assignment");
+            Check(CharacterNames.Apply(new WoWClientWindow[0], presence, new HashSet<int>()) && presence.Count == 0,
+                "A complete process scan drops assignments for exited clients");
+            var invalid = new Dictionary<string, string>();
+            foreach (string malformed in new[] { "invalid saved record", "1", "{}", "[{},{}]" })
+            {
+                CharacterNames.Assign(tank, "Tank", invalid);
+                foreach (string key in new List<string>(invalid.Keys)) invalid[key] = malformed;
+                Check(CharacterNames.Apply(new[] { tank }, invalid) && invalid.Count == 0 && tank.DisplayName == "Lúmina",
+                    "Corrupt saved labels are discarded without hiding a useful window title");
+            }
+            bool rejected = false;
+            try { CharacterNames.Assign(healer, "First\nSecond", invalid); }
+            catch (ArgumentException) { rejected = true; }
+            Check(rejected && invalid.Count == 0, "A multiline assignment cannot corrupt the preference file");
+            CharacterNames.Assign(other, "My tank", settings);
+            var unreadable = Client(300, 3, 70, "");
+            Check(!CharacterNames.Apply(new[] { unreadable }, settings) && string.IsNullOrEmpty(unreadable.AssignedCharacterName),
+                "A temporarily unreadable character title hides the assignment without deleting it");
+            CharacterNames.Apply(new[] { other }, settings);
+            Check(other.DisplayName == "My tank", "A recognized title recovers its assignment when the caption becomes readable");
+            var differentCharacter = Client(300, 3, 70, "Arthas");
+            Check(CharacterNames.Apply(new[] { differentCharacter }, settings) && differentCharacter.DisplayName == "Arthas"
+                && string.IsNullOrEmpty(differentCharacter.AssignedCharacterName),
+                "A different meaningful title on the same live window invalidates the old assignment");
         }
 
         internal static void Main()
         {
+            CharacterLabelCases();
             var first = Client(100, 1, 50, "World of Warcraft");
             var second = Client(200, 2, 60, "World of Warcraft");
             var third = Client(300, 3, 70, "World of Warcraft");

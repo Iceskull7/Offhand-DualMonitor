@@ -5,9 +5,12 @@ Download the ZIP and its checksum from the same [fork release](https://github.co
 Run `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell and compare the result with `checksums-sha256.txt`.
 
 1. Exit any running Offhand Companion from its tray menu. Extract the ZIP and start `Offhand.exe`.
-2. Start your WoW clients in windowed mode. In **Multibox**, choose the number of slots. For three clients on three screens, choose **3**, then assign a different WoW window and monitor to each numbered slot. The map shows where each window will go.
-3. To put several clients on one monitor, assign their slots to that monitor and pick a layout. Select **Remove Title Bars** if you want borderless windows, then choose **Apply layout**. **Restore windows** returns the windows to their previous positions and framing.
-4. Turn on **Hover to activate windows** to start with a **30 ms** delay, as in WoWBoxer. Move the slider to change the delay. **Bring window to front when activated** also raises the focused window, which matters when clients overlap. These settings apply across Windows.
+2. Start your WoW clients in windowed mode. **Setup** and **Multibox** show names from window titles such as `WoW - Amnesia-Heals`. If the clients have identical titles, open **Character names**, choose **Pick in WoW**, then activate the game window you want to name. Select a character and realm from the list or type a name, then save. The list comes from that installation's local character folders.
+3. In **Multibox**, choose the number of slots. For three clients on three screens, choose **3**, then assign a character and monitor to each numbered slot. The map shows the same names as the client picker.
+4. To put several clients on one monitor, assign their slots to that monitor and pick a layout. Select **Remove Title Bars** if you want borderless windows, then choose **Apply layout**. **Restore windows** returns the windows to their previous positions and framing.
+5. Turn on **Hover to activate windows** to start with a **30 ms** delay, as in WoWBoxer. Move the slider to change the delay. **Bring window to front when activated** also raises the focused window, which matters when clients overlap. These settings apply across Windows.
+
+A manually assigned name belongs to that running WoW window. You can restart the Companion while the game stays open. If you switch characters in a window whose title stays the same, update its name in **Character names**. A newly launched WoW client needs its own assignment.
 
 When switching from WoWBoxer, close it first, then enable hover in the Companion and match WoWBoxer's **Bring window to front when activated** setting. Depending on its exit preferences, WoWBoxer can turn off Windows hover activation or restore earlier values when it closes.
 
