@@ -8122,7 +8122,7 @@ namespace Offhand.Companion
         {
             if (tutorialOverlay != null || IsDisposed || uiInteractionPaused) return;
             tutorialPreviousPage = dashboardPage;
-            tutorialPreviousScroll = new Point(-dashboardScroll.AutoScrollPosition.X, -dashboardScroll.AutoScrollPosition.Y);
+            tutorialPreviousScroll = new Point(dashboardScroll.HorizontalScroll.Value, dashboardScroll.VerticalScroll.Value);
             tutorialPreviousFocus = ActiveControl;
             tutorialPreviousAccept = AcceptButton;
             tutorialSections = new Dictionary<Panel,bool>();
