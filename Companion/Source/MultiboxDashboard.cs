@@ -510,7 +510,7 @@ namespace Offhand.Companion
             RebuildPlannerRows();
             FillPlannerChoices();
             UpdatePlannerView();
-            QueueDashboardFit(true);
+            QueueDashboardFit();
         }
 
         private void RebuildPlannerRows()
