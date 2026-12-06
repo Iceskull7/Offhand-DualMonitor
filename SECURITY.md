@@ -173,9 +173,11 @@ It performs the following operations:
   clipping region across the displays selected by the user.
 - In the fork's **Multibox** tab, **Apply layout** moves the WoW windows
   explicitly assigned to numbered slots and optionally removes their title bars. The
-  Companion keeps their original placements and frame styles in memory for
-  restoration. Each target is checked by process ID, start time, and window
-  handle before use.
+  Companion keeps their original placements and frame styles for restoration.
+  With **Keep layout after Exit Companion** enabled it also stores the original
+  window state in the user's local Companion preferences. After a restart it
+  checks the running game process and window identity before offering to
+  restore it. The game windows stay in place while the Companion is closed.
 - **Use full monitor (cover taskbar)** includes the monitor's reserved taskbar
   area in the slot layout. For a borderless client filling that monitor, the
   Companion marks the individual game window as fullscreen with the Windows

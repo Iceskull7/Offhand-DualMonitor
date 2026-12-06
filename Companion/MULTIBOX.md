@@ -16,7 +16,9 @@ For an Offhand client spanning two screens and another client on a third screen,
 
 When switching from WoWBoxer, close it first, then enable hover in the Companion and match WoWBoxer's **Bring window to front when activated** setting. Depending on its exit preferences, WoWBoxer can turn off Windows hover activation or restore earlier values when it closes.
 
-Windows keeps hover activation, its delay and the bring-to-front setting after **Exit Companion**. Use **Restore original hover settings** before exiting to return to the Windows preferences saved before your first change. The title-bar **X** sends the Companion to the notification area. To stop the process, choose **Exit Companion** in the dashboard or **Exit** from the tray icon.
+Windows keeps hover activation, its delay and the bring-to-front setting after **Exit Companion**. Whenever you want your previous Windows preferences back, including after reopening the Companion, choose **Restore original hover settings**. The title-bar **X** sends the Companion to the notification area. To stop the process, choose **Exit Companion** in the dashboard or **Exit** from the tray icon.
+
+To play with the Companion completely closed, enable **Keep layout after Exit Companion** in **Multibox**, apply the layout, then choose **Exit Companion**. The assigned windows keep their positions and frames, including a full-monitor client covering the taskbar. Later, with the same WoW clients still open, start the Companion and choose **Multibox → Restore windows**. You can restore the windows without assigning the slots again. If WoW has already closed, a newly launched client has its own window. You can still use **Restore original hover settings** to restore the saved Windows preferences.
 
 If clicks miss visible WoW buttons with **Remove Title Bars** on, apply the layout again after updating the Companion. The borderless layout now uses WoWBoxer's popup window style and briefly widens the window by one pixel, then returns it to its assigned size so WoW can refresh its mouse bounds.
 

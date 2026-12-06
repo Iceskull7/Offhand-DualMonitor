@@ -171,6 +171,7 @@ $record = [ordered]@{
     interactionAuditSha256=(Get-FileHash -LiteralPath $interactionAudit).Hash
     layoutDocumentSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) LayoutDocument.cs)).Hash
     multiboxWindowsSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) MultiboxWindows.cs)).Hash
+    multiboxSessionSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) MultiboxSession.cs)).Hash
     multiboxDashboardSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) MultiboxDashboard.cs)).Hash
     multiboxMonitorMapSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) MultiboxMonitorMap.cs)).Hash
     characterNamesSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $source) CharacterNames.cs)).Hash

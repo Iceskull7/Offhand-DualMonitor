@@ -1183,6 +1183,86 @@ namespace Offhand.Companion
             Console.WriteLine("PASS: character name picker, typed names, installation suggestions and reset to window title.");
         }
 
+        private static void CheckKeepLayoutPreference(Control planner)
+        {
+            const string caption = "Keep layout after Exit Companion";
+            var keep = One<CheckBox>(planner, box => box.Text == caption);
+            var restore = One<Button>(planner, button => button.Text == "Restore windows");
+            var hover = One<CheckBox>(planner, box => box.Text == "Hover to activate windows");
+            var windowsHover = MultiboxWindows.ReadHoverSettings();
+            if (!keep.Visible || !keep.Enabled || keep.Checked || restore.Enabled)
+                throw new Exception("A fresh planner must offer an unchecked Keep layout option and have no windows to restore.");
+
+            foreach (bool expected in new[] { true, false }) {
+                keep.AccessibilityObject.DoDefaultAction();
+                if (keep.Checked != expected || restore.Enabled || hover.Checked != windowsHover.Enabled ||
+                    !windowsHover.Equals(MultiboxWindows.ReadHoverSettings()))
+                    throw new Exception("Changing Keep layout changed window or hover state.");
+                using (var reopened = new CompanionForm())
+                    if (One<CheckBox>(reopened, box => box.Text == caption).Checked != expected)
+                        throw new Exception("The Keep layout preference did not survive reopening the Companion.");
+            }
+
+            var pathField = typeof(CompanionForm).GetField("configPath",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            string path = (string)pathField.GetValue(null);
+            try {
+                // The isolated INI already exists. It cannot also be a settings directory.
+                pathField.SetValue(null, System.IO.Path.Combine(path, "unwritable.ini"));
+                keep.AccessibilityObject.DoDefaultAction();
+                string message = One<Label>(planner, label => label.AccessibleName == "Window layout result").Text;
+                if (keep.Checked || message.IndexOf("Could not save the exit preference", StringComparison.OrdinalIgnoreCase) < 0)
+                    throw new Exception("A failed preference write must restore the checkbox and explain the failure: " + message);
+            }
+            finally { pathField.SetValue(null, path); }
+            Console.WriteLine("PASS: optional keep-on-exit preference, persistence, independent hover settings and failed-write feedback.");
+        }
+
+        private static void CheckRestoreWithEmptySlots()
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            using (var form = new CompanionForm()) {
+                var type = typeof(CompanionForm);
+                type.GetField("startupIntroductionScheduled", flags).SetValue(form, true);
+                form.Show();
+                var timer = (Timer)type.GetField("monitorTimer", flags).GetValue(form);
+                if (timer != null) timer.Stop();
+                One<Button>(form, button => button.AccessibleName == "Multibox tab").PerformClick();
+                var apply = One<Button>(form, button => button.Text == "Apply layout");
+                var restore = One<Button>(form, button => button.Text == "Restore windows");
+                var status = One<Label>(form, label => label.AccessibleName == "Window layout result");
+
+                // Simulate discovery before and after the saved game window becomes visible.
+                // This deliberately nonexistent PID lets the next real scan exercise closing before Restore.
+                var client = new WoWClientWindow(int.MaxValue, 1, new IntPtr(23), "WoW - Aria", "Wow");
+                var clients = new List<WoWClientWindow> { client };
+                var session = (MultiboxSession)type.GetProperty("RetainedMultibox", flags).GetValue(form, null);
+                var manager = (MultiboxWindows)type.GetField("multiboxWindows", flags).GetValue(form);
+                var settings = (Dictionary<string, string>)type.GetField("appSettings",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+                var scope = MultiboxSession.CurrentScope((int)type.GetField("currentSessionId", flags).GetValue(form));
+                string originalKey = MultiboxWindows.OriginalKey(client);
+                settings[originalKey] = scope + "|v1|0|1|-1|-1|-1|-1|10|20|810|620|0|0|800|600|1|0";
+                foreach (var scan in new[] { new List<WoWClientWindow>(), clients }) {
+                    session.Read(settings, scan, new HashSet<int> { client.Pid });
+                    type.GetField("knownClients", flags).SetValue(form, scan);
+                    type.GetMethod("RefreshMultiboxRows", flags).Invoke(form, new object[] { scan, null });
+                    if (!restore.Enabled || apply.Enabled || manager.HasChanges(client) != (scan.Count != 0))
+                        throw new Exception("Restore must be available while the saved client is pending and after its exact window is recognized.");
+                }
+                var slot = One<ComboBox>(form, box => box.AccessibleName == "Client for slot 1");
+                if (slot.SelectedIndex != 0 || apply.Enabled || !restore.Enabled || !restore.Visible ||
+                    status.Text.IndexOf("Choose Restore windows", StringComparison.OrdinalIgnoreCase) < 0)
+                    throw new Exception("An imported baseline must offer Restore without assigning the client to a slot: " + status.Text);
+                var hover = MultiboxWindows.ReadHoverSettings();
+                restore.PerformClick();
+                if (manager.HasChanges(client) || settings.ContainsKey(originalKey) || restore.Enabled || apply.Enabled ||
+                    !hover.Equals(MultiboxWindows.ReadHoverSettings()))
+                    throw new Exception("Explicit Restore with a closed client failed to clear the pending action or changed hover settings.");
+            }
+            Console.WriteLine("PASS: reopened planner offers Restore for an imported baseline with empty slots and handles the client closing.");
+        }
+
         private static void CheckMonitorCoverage(CompanionForm form, Control planner, MultiboxMonitorMap map,
             List<MonitorSelection.Display> displays, Func<int, ComboBox> monitor)
         {
@@ -1274,7 +1354,6 @@ namespace Offhand.Companion
                 if (hover.Checked != initialHover.Enabled || delay.Visible != initialHover.Enabled ||
                     delay.Value != (int)Math.Min((uint)delay.Maximum, initialHover.DelayMs))
                     throw new Exception("Opening the planner must reflect current Windows hover settings.");
-
                 var roster = new List<WoWClientWindow> {
                     new WoWClientWindow(1040, 1, new IntPtr(10), "Orion", "Wow"),
                     new WoWClientWindow(2080, 2, new IntPtr(20), "Lyra", "Wow"),
@@ -1392,6 +1471,7 @@ namespace Offhand.Companion
                 if (monitor(3).Items.Count != 3 || monitor(3).SelectedIndex != 0 || monitor(1).SelectedIndex != 1)
                     throw new Exception("Unplugging a monitor must clear its target while preserving connected targets.");
 
+                CheckKeepLayoutPreference(planner);
                 OpenAndCloseNameEditor(form, multiboxNames);
                 One<Button>(form, button => button.AccessibleName == "Setup tab").PerformClick();
                 Application.DoEvents();
@@ -1426,6 +1506,7 @@ namespace Offhand.Companion
             AppDomain.CurrentDomain.ProcessExit += (sender, args) => { if (System.IO.File.Exists(isolated)) System.IO.File.Delete(isolated); };
             if (options.Length == 1 && options[0] == "--multibox") {
                 CheckMultiboxPage();
+                CheckRestoreWithEmptySlots();
                 CheckCharacterNamesDialog();
                 return;
             }

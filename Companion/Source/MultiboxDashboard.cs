@@ -212,12 +212,26 @@ namespace Offhand.Companion
             multiboxTitles = new CheckBox { Text = "Remove Title Bars", AutoSize = true, ForeColor = PlannerText, Margin = new Padding(0, 3, 0, 8) };
             multiboxTitles.CheckedChanged += (sender, args) => UpdatePlannerView();
             PlannerAdd(squad, multiboxTitles);
+            var keepLayout = new CheckBox { Text = "Keep layout after Exit Companion", AutoSize = true,
+                Checked = KeepMultiboxLayoutOnExit, ForeColor = PlannerText, Margin = new Padding(0, 0, 0, 4) };
+            const string keepHelp = "Keep arranged windows in place on exit. Reopen Multibox and choose Restore windows while the same WoW clients are still running.";
+            keepLayout.AccessibleDescription = keepHelp;
+            uiToolTips.SetToolTip(keepLayout, keepHelp);
+            keepLayout.CheckedChanged += (sender, args) => {
+                if (keepLayout.Checked == KeepMultiboxLayoutOnExit) return;
+                try { SetKeepMultiboxLayoutOnExit(keepLayout.Checked); }
+                catch (Exception ex) {
+                    keepLayout.Checked = KeepMultiboxLayoutOnExit;
+                    SetMultiboxResult("Could not save the exit preference. Check write access to the Companion settings folder and try again. " + ex.Message);
+                }
+            };
+            PlannerAdd(squad, keepLayout);
             multiboxApply = CreateButton("Apply layout", 0, 0, 125, 34, cBtnPrimaryBg, PlannerGold, PlannerGold);
             multiboxRestore = CreateButton("Restore windows", 0, 0, 125, 34, PlannerField, PlannerText, PlannerLine);
             multiboxApply.Click += (sender, args) => ApplyMultiboxLayout();
             multiboxRestore.Click += (sender, args) => {
-                try { multiboxWindows.RestoreAll(); SetMultiboxResult("Restored arranged windows."); }
-                catch (Exception ex) { SetMultiboxResult("Restore failed: " + ex.Message); }
+                try { RestoreMultiboxSession(); SetMultiboxResult("Restored arranged windows."); }
+                catch (Exception ex) { SetMultiboxResult("Could not finish the restore. " + ex.Message); }
                 MultiboxClients();
             };
             var actions = DashboardButtonRow(new Control[] { multiboxApply, multiboxRestore }, 34);
@@ -638,11 +652,13 @@ namespace Offhand.Companion
                 : active.Exists(slot => slot.Monitor == null) ? "Choose a monitor for each assigned client."
                 : active.Exists(slot => !CanArrangeMultiboxClient(slot.Client)) ? "Restore the client in Setup before arranging it here."
                 : null;
-            multiboxResult.Text = reason == null ? plannerLastAction ?? ("Ready to place " + active.Count + (active.Count == 1 ? " window." : " windows."))
-                : string.IsNullOrEmpty(plannerLastAction) ? reason : reason + Environment.NewLine + plannerLastAction;
             multiboxApply.Enabled = reason == null;
             uiToolTips.SetToolTip(multiboxApply, reason ?? "Place the assigned windows in the numbered slots.");
-            multiboxRestore.Enabled = plannerClients.Exists(multiboxWindows.HasChanges);
+            multiboxRestore.Enabled = MultiboxRestorePending || plannerClients.Exists(multiboxWindows.HasChanges);
+            if (multiboxRestore.Enabled && active.Count == 0)
+                reason = "Choose Restore windows to return the arranged clients to their original positions and frames.";
+            multiboxResult.Text = reason == null ? plannerLastAction ?? ("Ready to place " + active.Count + (active.Count == 1 ? " window." : " windows."))
+                : string.IsNullOrEmpty(plannerLastAction) ? reason : reason + Environment.NewLine + plannerLastAction;
         }
 
         private void ApplyMultiboxLayout()
@@ -678,6 +694,10 @@ namespace Offhand.Companion
                 result = "Arranged " + placed + (placed == 1 ? " window." : " windows.");
             }
             catch (Exception ex) { result = "Layout stopped after " + placed + " window(s): " + ex.Message; }
+            try { SaveRetainedMultiboxChanges(); }
+            catch (Exception ex) {
+                warnings.Add("Could not save the original window settings. Keep Companion open and choose Restore windows, or check write access to the settings folder and apply the layout again. " + ex.Message);
+            }
             if (warnings.Count > 0) result += Environment.NewLine + string.Join(Environment.NewLine, warnings);
             SetMultiboxResult(result);
             UpdatePlannerView();

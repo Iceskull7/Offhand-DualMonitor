@@ -5,6 +5,7 @@ Source/FlexibleWorkspaceEditor.cs
 Source/MultiboxDashboard.cs
 Source/MultiboxMonitorMap.cs
 Source/MultiboxWindows.cs
+Source/MultiboxSession.cs
 Source/CharacterNames.cs
 Source/CharacterRoster.cs
 Source/CharacterNamesDialog.cs

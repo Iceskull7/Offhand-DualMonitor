@@ -137,6 +137,8 @@ operation is needed only for automatic spanning, active display-disconnect
 recovery, topology-file repair, the current-session exact Restore Window
 snapshot, and the optional Forever recovery bridge.
 
+For windows you placed in the **Multibox** tab, enable **Keep layout after Exit Companion** to play with the desktop Companion fully closed. Reopen it while the same game windows are running and choose **Restore windows** to recover their original frames and positions. **Restore original hover settings** restores the Windows-wide focus preferences separately.
+
 ---
 
 ## Downloads & Distribution

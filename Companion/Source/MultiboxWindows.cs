@@ -6,6 +6,7 @@ namespace Offhand.Companion
 {
     using System.ComponentModel;
     using System.Diagnostics;
+    using System.Globalization;
     using System.Runtime.InteropServices;
 
     internal enum MultiboxLayout { Grid, Rows, Columns }
@@ -107,6 +108,101 @@ namespace Offhand.Companion
         // HWNDs can be reused. Each lookup also checks PID and process creation time.
         private readonly Dictionary<IntPtr, Snapshot> originals = new Dictionary<IntPtr, Snapshot>();
 
+        internal const string OriginalPrefix = "MultiboxOriginal.";
+
+        private static string FormatOriginalKey(int pid, long started, IntPtr hwnd)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "{0}{1}.{2}.{3:X}", OriginalPrefix, pid, started, hwnd.ToInt64());
+        }
+
+        internal static string OriginalKey(WoWClientWindow client)
+        {
+            return FormatOriginalKey(client.Pid, client.StartedUtcTicks, client.Handle);
+        }
+
+        internal static bool TryOriginalIdentity(string key, out int pid, out long started, out IntPtr hwnd)
+        {
+            pid = 0;
+            started = 0;
+            hwnd = IntPtr.Zero;
+            if (string.IsNullOrEmpty(key) || key.Length > 80 || !key.StartsWith(OriginalPrefix, StringComparison.Ordinal)) return false;
+            string[] identity = key.Substring(OriginalPrefix.Length).Split('.');
+            long address;
+            if (identity.Length != 3 ||
+                !int.TryParse(identity[0], NumberStyles.None, CultureInfo.InvariantCulture, out pid) || pid <= 0 ||
+                !long.TryParse(identity[1], NumberStyles.None, CultureInfo.InvariantCulture, out started) ||
+                started <= 0 || started > DateTime.MaxValue.Ticks ||
+                !long.TryParse(identity[2], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out address) ||
+                address == 0 || (IntPtr.Size == 4 && (address < int.MinValue || address > int.MaxValue))) return false;
+            hwnd = new IntPtr(address);
+            return key == FormatOriginalKey(pid, started, hwnd);
+        }
+
+        internal Dictionary<string, string> ExportOriginals()
+        {
+            var records = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var state in originals.Values)
+            {
+                var p = state.Placement;
+                var r = p.rcNormalPosition;
+                int[] fields = { p.flags, p.showCmd, p.ptMinPosition.X, p.ptMinPosition.Y, p.ptMaxPosition.X, p.ptMaxPosition.Y,
+                    r.Left, r.Top, r.Right, r.Bottom, state.Frame, state.Edges, state.ClientSize.Width, state.ClientSize.Height,
+                    state.FrameChanged ? 1 : 0, state.ShellFullscreen.HasValue ? (state.ShellFullscreen.Value ? 1 : 0) : -1 };
+                records.Add(OriginalKey(state.Client), "v1|" + string.Join("|",
+                    Array.ConvertAll(fields, value => value.ToString(CultureInfo.InvariantCulture))));
+            }
+            return records;
+        }
+
+        // A completed discovery proved this identity has gone. A reused HWND may
+        // already own a different original in the manager.
+        internal void ForgetOriginal(string key)
+        {
+            int pid; long started; IntPtr hwnd;
+            Snapshot state;
+            if (TryOriginalIdentity(key, out pid, out started, out hwnd) && originals.TryGetValue(hwnd, out state) &&
+                state.Client.Pid == pid && state.Client.StartedUtcTicks == started) originals.Remove(hwnd);
+        }
+
+        // confirmedClient comes from this session's game discovery. Persisted text can
+        // supply a baseline for that exact client, never select a process or window.
+        internal bool ImportOriginal(WoWClientWindow confirmedClient, string key, string value)
+        {
+            int pid; long started; IntPtr hwnd;
+            if (confirmedClient == null || !TryOriginalIdentity(key, out pid, out started, out hwnd) ||
+                confirmedClient.Pid != pid || confirmedClient.StartedUtcTicks != started || confirmedClient.Handle != hwnd ||
+                !Array.Exists(WoWClientWindow.ProcessNames, name => string.Equals(name, confirmedClient.ProcessName, StringComparison.OrdinalIgnoreCase)) ||
+                string.IsNullOrEmpty(value) || value.Length > 240) return false;
+            string[] fields = value.Split('|');
+            if (fields.Length != 17 || fields[0] != "v1") return false;
+            var data = new int[16];
+            for (int i = 0; i < data.Length; i++)
+                if (!int.TryParse(fields[i + 1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out data[i])) return false;
+
+            var normal = new NativeMethods.RECT { Left = data[6], Top = data[7], Right = data[8], Bottom = data[9] };
+            int flags = data[0], show = data[1], frame = data[10], edges = data[11];
+            var clientSize = new Size(data[12], data[13]);
+            int changed = data[14], marked = data[15];
+            // GetWindowPlacement reports SW_SHOWNORMAL, SW_SHOWMINIMIZED or SW_SHOWMAXIMIZED.
+            // Accept only documented WPF flags and the style bits the manager itself can own.
+            long width = (long)normal.Right - normal.Left, height = (long)normal.Bottom - normal.Top;
+            if ((flags & ~7) != 0 || show < 1 || show > 3 || width <= 0 || height <= 0 ||
+                width > int.MaxValue || height > int.MaxValue || (frame & ~FrameMask) != 0 || (edges & ~EdgeMask) != 0 ||
+                clientSize.Width < 0 || clientSize.Height < 0 || (changed != 0 && changed != 1) || marked < -1 || marked > 1)
+                return false;
+
+            if (!HasChanges(confirmedClient))
+            {
+                var placement = new NativeMethods.WINDOWPLACEMENT {
+                    length = Marshal.SizeOf(typeof(NativeMethods.WINDOWPLACEMENT)), flags = flags, showCmd = show,
+                    ptMinPosition = new Point(data[2], data[3]), ptMaxPosition = new Point(data[4], data[5]), rcNormalPosition = normal
+                };
+                originals[hwnd] = new Snapshot { Client = confirmedClient, Placement = placement, Frame = frame,
+                    Edges = edges, ClientSize = clientSize, FrameChanged = changed == 1, ShellFullscreen = marked < 0 ? (bool?)null : marked == 1 };
+            }
+            return true;
+        }
+
         private readonly Action<IntPtr, bool> markFullscreen;
 
         internal MultiboxWindows() : this(MarkShellFullscreen) { }
@@ -146,9 +242,7 @@ namespace Offhand.Companion
             {
                 if (process == null)
                 {
-                    uint pid;
-                    if (fullscreen || (NativeMethods.GetWindowThreadProcessId(owner.Client.Handle, out pid) != 0 &&
-                        pid == owner.Client.Pid && OriginalProcessExists(owner.Client)))
+                    if (fullscreen || OriginalWindowMayExist(owner.Client))
                         throw new InvalidOperationException("The arranged WoW window could not be verified for taskbar presentation.");
                     // Explorer drops its registration when a window is destroyed. Never
                     // clear the Shell state on a new owner of a recycled handle.
@@ -171,15 +265,23 @@ namespace Offhand.Companion
             }
         }
 
-        private static bool OriginalProcessExists(WoWClientWindow client)
+        private static bool OriginalWindowMayExist(WoWClientWindow client)
         {
             try
             {
                 using (var process = Process.GetProcessById(client.Pid))
-                    return !process.HasExited && process.StartTime.ToUniversalTime().Ticks == client.StartedUtcTicks;
+                {
+                    if (process.HasExited || process.StartTime.ToUniversalTime().Ticks != client.StartedUtcTicks) return false;
+                }
             }
             catch (ArgumentException) { return false; }
             catch (InvalidOperationException) { return false; }
+            uint owner;
+            NativeMethods.SetLastError(0);
+            if (NativeMethods.GetWindowThreadProcessId(client.Handle, out owner) != 0) return owner == client.Pid;
+            // Keep a potentially live baseline on access errors. ERROR_INVALID_WINDOW_HANDLE
+            // positively identifies a destroyed window even when its process is still alive.
+            return Marshal.GetLastWin32Error() != 1400;
         }
 
         internal static Rectangle[] Slots(Rectangle area, int count, MultiboxLayout layout)
@@ -398,7 +500,12 @@ namespace Offhand.Companion
         {
             using (Process process = CompanionForm.OpenLiveClient(state.Client))
             {
-                if (process == null) return; // The original window no longer exists.
+                if (process == null)
+                {
+                    if (OriginalWindowMayExist(state.Client))
+                        throw new InvalidOperationException("The arranged WoW window is currently unavailable. Its original placement was kept for retry.");
+                    return;
+                }
                 IntPtr window = state.Client.Handle;
                 if (NativeMethods.IsHungAppWindow(window))
                     throw new InvalidOperationException("The WoW window is not responding.");

@@ -5244,7 +5244,7 @@ namespace Offhand.Companion
         [DllImport("user32.dll")]
         public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -8072,8 +8072,11 @@ namespace Offhand.Companion
             };
             this.FormClosed += (s, e) => {
                 clientSelection.ForgetCoARelaunch();
-                try { multiboxWindows.RestoreAll(); }
-                catch (Exception ex) { AddLog("Could not restore every secondary window: " + ex.Message); }
+                if (!isExplicitExit)
+                {
+                    try { PrepareMultiboxExit(); }
+                    catch (Exception ex) { AddLog("Could not finish Multibox window cleanup: " + ex.Message); }
+                }
             };
             this.ResumeLayout(false);
         }
@@ -9215,6 +9218,14 @@ namespace Offhand.Companion
 
         private void ExitApplication()
         {
+            try { PrepareMultiboxExit(); }
+            catch (Exception ex)
+            {
+                string message = "Companion will stay open. " + ex.Message;
+                AddLog(message);
+                MessageBox.Show(this, message, "Exit Companion", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             isExplicitExit = true;
             if (cancelLayoutTrial != null) cancelLayoutTrial();
             windowCoverage.Stop();
@@ -9873,6 +9884,7 @@ namespace Offhand.Companion
                 int order = a.StartedUtcTicks.CompareTo(b.StartedUtcTicks);
                 return order != 0 ? order : a.Pid.CompareTo(b.Pid);
             });
+            RetainedMultibox.Read(appSettings, clients, complete ? observedProcesses : null);
             if (CharacterNames.Apply(clients, appSettings, complete ? observedProcesses : null))
                 characterNamesNeedSave = true;
             return clients;
@@ -10158,7 +10170,7 @@ namespace Offhand.Companion
                 RemoteSpan activeRemoteSpan = remoteSpan;
                 proc = manual ? GetWoWProcess() : OpenLiveClient(clientSelection.Current);
                 if (proc == null) throw new InvalidOperationException("Select a running WoW client in the Companion before restoring its window.");
-                if (manual) multiboxWindows.Restore(clientSelection.Current);
+                if (manual) RestoreMultiboxClient(clientSelection.Current);
                 classicRecovery.Remove(proc.Id);
                 coaWindow.Clear();
                 IntPtr handle = GetWoWWindowHandle(proc);
@@ -10592,9 +10604,9 @@ namespace Offhand.Companion
                     throw new InvalidOperationException("Windows changed the mirrored displays. Review the current arrangement before spanning.");
                 // Offhand must capture the real pre-span placement. Merely choosing
                 // this client for Offhand should leave an active Multibox layout alone.
-                if (multiboxWindows.HasChanges(confirmedClient))
+                if (multiboxWindows.HasChanges(confirmedClient) || (multiboxSession != null && multiboxSession.NeedsCleanup(confirmedClient)))
                 {
-                    multiboxWindows.Restore(confirmedClient);
+                    RestoreMultiboxClient(confirmedClient);
                     if (!IsLiveClient(proc, confirmedClient)) throw new InvalidOperationException("The selected WoW window changed.");
                 }
                 rollback = new SpanRollback(Path.Combine(status.WowDir, "Interface", "AddOns", "Offhand", "Core", "CompanionTopology.lua"), handle);

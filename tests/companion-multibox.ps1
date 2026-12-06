@@ -5,7 +5,15 @@ $output = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-multibox-' + [guid]::Ne
 $layoutTest = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-multibox-ui-' + [guid]::NewGuid().ToString('N') + '.exe')
 $hoverTest = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-multibox-hover-' + [guid]::NewGuid().ToString('N') + '.exe')
 $rosterTest = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-character-roster-' + [guid]::NewGuid().ToString('N') + '.exe')
+$exitTest = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-multibox-exit-' + [guid]::NewGuid().ToString('N') + '.exe')
+$sessionTest = Join-Path ([IO.Path]::GetTempPath()) ('Offhand-multibox-session-' + [guid]::NewGuid().ToString('N') + '.exe')
 try {
+    & $compiler /nologo /target:exe /main:Offhand.Companion.CompanionMultiboxSessionTest "/out:$sessionTest" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1") (Join-Path $PSScriptRoot 'CompanionMultiboxSession.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Multibox session fixture compilation failed.' }
+    Invoke-CompanionFixture 'Multibox session persistence' $sessionTest
+    & $compiler /nologo /define:UI_PREVIEW /target:exe /main:Offhand.Companion.CompanionMultiboxExitTest "/out:$exitTest" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1") (Join-Path $PSScriptRoot 'CompanionMultiboxExit.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Multibox exit and reopen fixture compilation failed.' }
+    Invoke-CompanionFixture 'Multibox exit and reopen' $exitTest
     & $compiler /nologo /target:exe /main:Offhand.Companion.CompanionCharacterRosterTest "/out:$rosterTest" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll (& "$PSScriptRoot/../Companion/Get-ProductionSources.ps1") (Join-Path $PSScriptRoot 'CompanionCharacterRoster.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Character roster fixture compilation failed.' }
     Invoke-CompanionFixture 'Character names from the selected installation' $rosterTest
