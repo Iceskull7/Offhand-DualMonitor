@@ -6,6 +6,8 @@ Native Windows desktop companion application for the Offhand World of Warcraft a
 
 Use the **Multibox** tab to arrange several WoW clients across monitors. For a single WoW window spanning several displays, use **Setup**. [Multibox guide](MULTIBOX.md)
 
+The portable fork uses its own release numbers starting at **1.0.0**. It reads the same preferences as the earlier `multibox-*` builds. The in-game addon follows the upstream Offhand release numbers. [Download the fork Companion](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
+
 The fork keeps its planner UI in `Source/MultiboxDashboard.cs`, its monitor map in `Source/MultiboxMonitorMap.cs`, and its Windows placement and hover controls in `Source/MultiboxWindows.cs`. When integrating upstream changes, `production.rsp` lists the sources used by the production build and the Windows test fixtures.
 
 ## Choose one setup method
@@ -208,14 +210,13 @@ update. Both open the official product page (`9PL4PW84Q90W`); the Companion does
 not download/install updates, restart itself or contact GitHub in this channel.
 Microsoft Store's own automatic update settings continue to apply. For releases
 through 2.1.4, the Store button simply opens this page without an availability
-query. In a portable installation, **Check for Updates** makes one HTTPS request
-to the official
-`N4UX-GIT/Offhand-DualMonitor` GitHub Releases API. Beta portable installations
-consider both published beta/prerelease and stable Companion builds; stable
-portable installations ignore prereleases. Release metadata carries the actual
-Companion version, so a later addon-only release that reuses an existing
-Companion does not create a false update prompt. The exact matching GitHub
-release page opens only after an update is found and the user confirms.
+query.
+
+In the portable fork, **Check for Updates** queries the releases of
+`Iceskull7/Offhand-DualMonitor` on demand. A stable fork release has a tag
+such as `v1.0.0` and a matching portable ZIP such as
+`Offhand-Companion-1.0.0.zip`. If a newer version is available, you can
+choose to open its GitHub release page.
 
 ## Display selection and topology
 

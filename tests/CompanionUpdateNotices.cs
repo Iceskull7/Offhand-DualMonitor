@@ -47,12 +47,8 @@ namespace Offhand.Companion
                             Button dismiss=null;
                             foreach(Control child in Children(notice)) {
                                 var text=child as RichTextBox;
-                                if(text!=null)Check(text.Text.Contains("Measure a manually positioned window")
-                                    &&text.Text.Contains("/reload") && text.Text.Contains("/offhand diag"),
-                                    "Manual window coverage instructions missing");
-                                if(text!=null)Check(text.Text.Contains("Test WoW Span") && text.Text.Contains("Start test")
-                                    && text.Text.Contains("Keep span") && text.Text.Contains("20 seconds") && text.Text.Contains("Undo, press Escape"),
-                                    "Timed span instructions missing");
+                                if(text!=null)Check(text.Text.Contains("Apply layout") && text.Text.Contains("Restore windows")
+                                    && text.Text.Contains("Check for Updates"), "Fork 1.0 release notes are missing");
                                 if(child is Button && child.Text=="Got it")dismiss=(Button)child;
                             }
                             Check(dismiss!=null,"Notice cannot be dismissed");
@@ -85,31 +81,43 @@ namespace Offhand.Companion
                 if(failure!=null)throw failure;
             }
         }
-        [STAThread]
-        public static void Main()
+        private static void CheckAcknowledgements()
         {
+            var settings = new Dictionary<string, string>();
+            Check(!CompanionForm.UpdateNoticeNeeded(settings), "Fresh install must use only the tutorial");
+            settings["CompanionTutorialSeen"] = "True";
+            settings["CompanionLastSeenVersion"] = "2.1.9-beta.6";
+            Check(CompanionForm.UpdateNoticeNeeded(settings), "An upstream acknowledgement must allow one fork introduction");
+            Check(CompanionForm.RememberCompanionVersion(settings), "Acknowledgement must record the fork version");
+            Check(settings["CompanionLastSeenVersion"] == "2.1.9-beta.6", "Switching back to upstream must preserve its acknowledgement");
+            Check(!CompanionForm.UpdateNoticeNeeded(settings) && !CompanionForm.RememberCompanionVersion(settings), "Same version must not repeat/write");
+            settings[CompanionForm.LastSeenVersionKey] = "0.9.9";
+            Check(CompanionForm.UpdateNoticeNeeded(settings), "Older fork acknowledgement must show changes");
+            settings[CompanionForm.LastSeenVersionKey] = "1.1.0";
+            Check(!CompanionForm.UpdateNoticeNeeded(settings) && !CompanionForm.RememberCompanionVersion(settings)
+                && settings[CompanionForm.LastSeenVersionKey] == "1.1.0", "Rollback must preserve a newer fork acknowledgement");
+            settings[CompanionForm.LastSeenVersionKey] = "bad";
+            Check(CompanionForm.UpdateNoticeNeeded(settings), "Malformed fork acknowledgement can recover");
+        }
+
+        [STAThread]
+        public static void Main(string[] args)
+        {
+            CheckAcknowledgements();
+            if (args.Length == 1 && args[0] == "--policy")
+            {
+                Console.WriteLine("PASS: " + checks + " release acknowledgement checks.");
+                return;
+            }
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             string root=Path.Combine(Path.GetTempPath(),"Offhand-notices-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try {
-                var settings=new Dictionary<string,string>();
-                Check(!CompanionForm.UpdateNoticeNeeded(settings),"Fresh install must use only the tutorial");
-                settings["CompanionTutorialSeen"]="True";
-                Check(CompanionForm.UpdateNoticeNeeded(settings),"Legacy tutorial users should see one migration notice");
-                settings["KeepMe"]="preserve";
-                Check(CompanionForm.RememberCompanionVersion(settings),"Acknowledgement must record version");
-                Check(!CompanionForm.UpdateNoticeNeeded(settings)&&!CompanionForm.RememberCompanionVersion(settings),"Same version must not repeat/write");
-                settings["CompanionLastSeenVersion"]="2.1.6";
-                Check(CompanionForm.UpdateNoticeNeeded(settings),"Older acknowledged version must show changes");
-                settings["CompanionLastSeenVersion"]="2.1.9";
-                Check(!CompanionForm.UpdateNoticeNeeded(settings)&&!CompanionForm.RememberCompanionVersion(settings)
-                    &&settings["CompanionLastSeenVersion"]=="2.1.9","Rollback must preserve newer acknowledgement");
-                settings["CompanionLastSeenVersion"]="bad";
-                Check(CompanionForm.UpdateNoticeNeeded(settings),"Malformed acknowledgement can recover");
                 string upgrade=Path.Combine(root,"upgrade.ini");
                 PreferenceFile.Write(upgrade,new Dictionary<string,string>{{"KeepMe","preserve"},{"CompanionTutorialSeen","True"},{"CompanionLastSeenVersion","2.1.6"}});
                 Run(upgrade,true,false);
-                Check(PreferenceFile.Read(upgrade)["CompanionLastSeenVersion"]==CompanionForm.BaseVersion,"Dismissal did not persist version");
+                Check(PreferenceFile.Read(upgrade)[CompanionForm.LastSeenVersionKey]==CompanionForm.BaseVersion
+                    &&PreferenceFile.Read(upgrade)["CompanionLastSeenVersion"]=="2.1.6","Dismissal must persist only the fork version");
                 Run(upgrade,false,false);
                 string legacy=Path.Combine(root,"legacy.ini");
                 PreferenceFile.Write(legacy,new Dictionary<string,string>{{"KeepMe","preserve"},{"CompanionTutorialSeen","True"}});
@@ -117,7 +125,7 @@ namespace Offhand.Companion
                 string fresh=Path.Combine(root,"fresh.ini");
                 PreferenceFile.Write(fresh,new Dictionary<string,string>{{"KeepMe","preserve"}});
                 Run(fresh,false,true);
-                Check(PreferenceFile.Read(fresh)["CompanionLastSeenVersion"]==CompanionForm.BaseVersion,"Fresh tutorial baseline not recorded");
+                Check(PreferenceFile.Read(fresh)[CompanionForm.LastSeenVersionKey]==CompanionForm.BaseVersion,"Fresh tutorial baseline not recorded");
                 Run(fresh,false,false);
                 Console.WriteLine("PASS: "+checks+" update-notice policy, shown upgrade/dismissal/relaunch, legacy migration and first-run routing checks; isolated preferences, no Store query or game input.");
             }

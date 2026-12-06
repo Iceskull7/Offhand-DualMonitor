@@ -172,7 +172,7 @@ namespace Offhand.Companion
                 File.Copy(Assembly.GetExecutingAssembly().Location, Path.Combine(root, "Controller.exe"));
                 File.Copy(Assembly.GetExecutingAssembly().Location, wow);
                 PreferenceFile.Write(Path.Combine(root, "DashboardPreviewConfig.ini"), new Dictionary<string, string> {
-                    { "CompanionTutorialSeen", "True" }, { "CompanionLastSeenVersion", "99.0.0" }, { "AutoSpan", "False" }
+                    { "CompanionTutorialSeen", "True" }, { CompanionForm.LastSeenVersionKey, "99.0.0" }, { "AutoSpan", "False" }
                 });
                 for (int i = 0; i < 2; i++) children.Add(Start(wow, "--window"));
                 var a = TestClient(children[0], root);

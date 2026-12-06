@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     tags:
-      - 'multibox-*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 jobs:
   test:
@@ -21,6 +21,9 @@ jobs:
       - name: Test native interaction boundary
         shell: powershell
         run: ./tests/companion-interaction-boundary.ps1
+      - name: Test Companion preferences, update checks and dashboard
+        shell: powershell
+        run: ./tests/companion-preferences.ps1
       - name: Test client selection
         shell: powershell
         run: ./tests/companion-display-selection.ps1
@@ -29,37 +32,46 @@ jobs:
         env:
           OFFHAND_MULTIBOX_PREVIEW: ${{ runner.temp }}/multibox-planner.png
         run: ./tests/companion-multibox.ps1
-      - name: Save native Windows planner preview
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: multibox-planner-windows
-          path: ${{ runner.temp }}/multibox-planner.png
-          if-no-files-found: error
-
-  release:
-    needs: test
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'multibox-')
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Build and verify portable archive
         shell: pwsh
         run: |
           $exe = Join-Path $env:RUNNER_TEMP Offhand.exe
           ./Companion/build.bat $exe
           if ($LASTEXITCODE -ne 0) { throw 'Companion build failed' }
-          python scripts/package-multibox.py $env:GITHUB_REF_NAME $exe dist/multibox
+          $identity = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+          $version = $identity.ProductVersion
+          $tag = "v$version"
+          if ($env:GITHUB_REF_TYPE -ceq 'tag' -and $env:GITHUB_REF_NAME -cne $tag) {
+            throw "Tag $env:GITHUB_REF_NAME does not match the compiled product version $version."
+          }
+          $assembly = [Reflection.AssemblyName]::GetAssemblyName($exe).Version.ToString()
+          [xml]$manifest = Get-Content -Raw Companion/Source/app.manifest
+          if ($assembly -cne "$version.0" -or $identity.FileVersion -cne $assembly -or $manifest.assembly.assemblyIdentity.version -cne $assembly) {
+            throw "Product, assembly, file or manifest versions disagree for $tag."
+          }
+          python scripts/package-multibox.py $tag $exe dist/multibox
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+          Copy-Item (Join-Path $env:RUNNER_TEMP multibox-planner.png) dist/multibox/
+          Copy-Item Companion/MULTIBOX.md dist/multibox/release-notes.md
 
-      - name: Retrieve tested Windows planner preview
+      - name: Save verified stable release files
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: companion-windows
+          path: dist/multibox/
+          if-no-files-found: error
+
+  release:
+    needs: test
+    if: github.repository == 'Iceskull7/Offhand-DualMonitor' && github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Retrieve verified stable release files
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: multibox-planner-windows
+          name: companion-windows
           path: dist/multibox
 
       - name: Publish fork release
@@ -68,4 +80,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          gh release create $tag "dist/multibox/Offhand-Companion-$tag.zip" dist/multibox/checksums-sha256.txt dist/multibox/multibox-planner.png --verify-tag --title "Offhand Companion $tag" --notes-file Companion/MULTIBOX.md
+          $version = $tag.Substring(1)
+          gh release create $tag "dist/multibox/Offhand-Companion-$version.zip" dist/multibox/checksums-sha256.txt dist/multibox/multibox-planner.png --repo $env:GITHUB_REPOSITORY --verify-tag --latest --title "Offhand Companion $version" --notes-file dist/multibox/release-notes.md

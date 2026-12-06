@@ -24,18 +24,18 @@ try {
     if ($source -notmatch 'btnCheckUpdates\.Click.*CheckForUpdates') {
         throw 'Companion update checks must remain wired to an explicit user action.'
     }
-    if ($source -notmatch 'Offhand-DualMonitor/releases\?per_page=30' -or
-        $source -match 'Offhand-Companion/releases' -or
-        $source -notmatch 'CompanionUpdatePolicy\.SelectLatest') {
-        throw 'Companion update checks must use the official repository release list and channel policy.'
+    if ($source -notmatch 'Repository = "Iceskull7/Offhand-DualMonitor"' -or
+        $source -notmatch 'ReleasesApi = "https://api\.github\.com/repos/" \+ Repository' -or
+        $source -notmatch 'CompanionUpdatePolicy\.SelectLatest\(CompanionUpdatePolicy\.ReadReleasePages\(wc\)\)') {
+        throw 'Portable update checks must query the fork release list and select its stable portable package.'
     }
-    if ($source -notmatch 'AssemblyInformationalVersion\("2\.1\.9-beta\.6"\)' -or
-        $source -notmatch 'AssemblyFileVersion\("2\.1\.9\.6"\)') {
-        throw 'Companion binary metadata must identify the exact release build.'
+    $binaryVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($testExe)
+    if ($binaryVersion.ProductVersion -ne '1.0.0' -or $binaryVersion.FileVersion -ne '1.0.0.0') {
+        throw 'Companion binary metadata must identify the fork release build.'
     }
-    $appManifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Companion\Source\app.manifest') -Raw
-    if ($appManifest -notmatch '<assemblyIdentity version="2\.1\.9\.6" name="Offhand\.Companion\.App"/>') {
-        throw 'Companion application manifest must identify the exact release build.'
+    [xml] $appManifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Companion\Source\app.manifest') -Raw
+    if ($appManifest.assembly.assemblyIdentity.version -ne $binaryVersion.FileVersion) {
+        throw 'Companion application manifest must identify the same build as the executable.'
     }
     $candidateBuilder = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\New-CompanionReleaseCandidate.ps1') -Raw
     if ($candidateBuilder -notmatch "FileVersion -ne '2\.1\.3\.10'") {
@@ -142,7 +142,7 @@ try {
     if ($source -notmatch 'GetCurrentPackageFullName' -or
         $source -notmatch 'StoreProductId = "9PL4PW84Q90W"' -or
         $source -notmatch 'StoreProductUri = "ms-windows-store://pdp/\?ProductId=" \+ StoreProductId' -or
-        $source -notmatch 'if \(isStorePackage\)(?s:.*?)Process\.Start\(CompanionDistribution\.StoreProductUri\)(?s:.*?)return;(?s:.*?)Offhand-DualMonitor/releases\?per_page=30') {
+        $source -notmatch 'if \(isStorePackage\)(?s:.*?)Process\.Start\(CompanionDistribution\.StoreProductUri\)(?s:.*?)return;(?s:.*?)CompanionUpdatePolicy\.ReadReleasePages\(wc\)') {
         throw 'Companion update checks must route Store installs to Microsoft Store while portable builds retain GitHub release checks.'
     }
     $releaseWorkflow = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\.github\workflows\release.yml') -Raw

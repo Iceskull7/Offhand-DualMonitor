@@ -56,33 +56,52 @@ using Timer = System.Windows.Forms.Timer;
 [assembly: AssemblyVersion("2.1.2.0")]
 #elif RDP_TEST
 [assembly: AssemblyVersion("2.1.3.0")]
-#else
+#elif UI_PREVIEW
 [assembly: AssemblyVersion("2.1.9.0")]
+#else
+[assembly: AssemblyVersion(Offhand.Companion.CompanionVersion.File)]
 #endif
 #if UI_PREVIEW
 [assembly: AssemblyFileVersion("2.1.9.8005")]
-[assembly: AssemblyInformationalVersion("2.1.9-beta.3")]
+[assembly: AssemblyInformationalVersion(Offhand.Companion.CompanionVersion.AddonCompatibility)]
 #elif RDP_TEST
 [assembly: AssemblyFileVersion("2.1.3.7001")]
-[assembly: AssemblyInformationalVersion("2.1.3-beta.6")]
+[assembly: AssemblyInformationalVersion(Offhand.Companion.CompanionVersion.AddonCompatibility)]
 #elif HDR_DPI_DIAGNOSTICS_TEST
 [assembly: AssemblyFileVersion("2.1.2.2005")]
-[assembly: AssemblyInformationalVersion("2.1.2-beta.20")]
+[assembly: AssemblyInformationalVersion(Offhand.Companion.CompanionVersion.AddonCompatibility)]
 #elif GRAININESS_TEST
 [assembly: AssemblyFileVersion("2.1.2.2002")]
 // Keep the public compatibility/writer identity parseable. Experimental
 // identity belongs in FileVersion, the title, logs and package filename.
-[assembly: AssemblyInformationalVersion("2.1.2-beta.20")]
+[assembly: AssemblyInformationalVersion(Offhand.Companion.CompanionVersion.AddonCompatibility)]
 #elif FOREVER_GRAPHICS_RECOVERY_TEST || RETAIL_GRAPHICS_RECOVERY_TEST || CLASSIC_GRAPHICS_RECOVERY_TEST
 [assembly: AssemblyFileVersion("2.1.2.20")]
-[assembly: AssemblyInformationalVersion("2.1.2-beta.20")]
+[assembly: AssemblyInformationalVersion(Offhand.Companion.CompanionVersion.AddonCompatibility)]
 #else
-[assembly: AssemblyFileVersion("2.1.9.6")]
-[assembly: AssemblyInformationalVersion("2.1.9-beta.6")]
+[assembly: AssemblyFileVersion(Offhand.Companion.CompanionVersion.File)]
+[assembly: AssemblyInformationalVersion(Offhand.Companion.CompanionVersion.Product)]
 #endif
 
 namespace Offhand.Companion
 {
+    internal static class CompanionVersion
+    {
+        internal const string Product = "1.0.0";
+        internal const string File = Product + ".0";
+
+        // Installed Offhand addons compare this upstream writer version against their TOC minimum.
+#if UI_PREVIEW
+        internal const string AddonCompatibility = "2.1.9-beta.3";
+#elif RDP_TEST
+        internal const string AddonCompatibility = "2.1.3-beta.6";
+#elif HDR_DPI_DIAGNOSTICS_TEST || GRAININESS_TEST || FOREVER_GRAPHICS_RECOVERY_TEST || RETAIL_GRAPHICS_RECOVERY_TEST || CLASSIC_GRAPHICS_RECOVERY_TEST
+        internal const string AddonCompatibility = "2.1.2-beta.20";
+#else
+        internal const string AddonCompatibility = "2.1.9-beta.6";
+#endif
+    }
+
     internal sealed class CompanionReleaseVersion : IComparable<CompanionReleaseVersion>
     {
         internal Version Core;
@@ -125,13 +144,17 @@ namespace Offhand.Companion
         }
     }
 
+    internal sealed class GitHubReleaseAsset
+    {
+        public string name { get; set; }
+    }
+
     internal sealed class GitHubReleaseInfo
     {
         public string tag_name { get; set; }
-        public string html_url { get; set; }
-        public string body { get; set; }
         public bool draft { get; set; }
         public bool prerelease { get; set; }
+        public GitHubReleaseAsset[] assets { get; set; }
     }
 
     internal sealed class CompanionUpdateRelease
@@ -142,58 +165,53 @@ namespace Offhand.Companion
 
     internal static class CompanionUpdatePolicy
     {
-        private static readonly Regex CompanionVersionMarker = new Regex(
-            @"<!--\s*offhand-companion-version:\s*(?<version>[^\s>]+)\s*-->",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private const string Repository = "Iceskull7/Offhand-DualMonitor";
+        private const string ReleasesApi = "https://api.github.com/repos/" + Repository + "/releases?per_page=30&page=";
 
-        internal static CompanionUpdateRelease SelectLatest(string json, CompanionReleaseVersion current)
+        internal static IEnumerable<string> ReadReleasePages(System.Net.WebClient client)
         {
-            if (current == null) throw new ArgumentNullException("current");
-            GitHubReleaseInfo[] releases = new JavaScriptSerializer().Deserialize<GitHubReleaseInfo[]>(json);
-            if (releases == null) throw new FormatException("GitHub returned no release list.");
-
-            CompanionUpdateRelease latest = null;
-            CompanionUpdateRelease legacyFallback = null;
-            foreach (GitHubReleaseInfo release in releases)
+            for (int page = 1; ; page++)
             {
-                if (release == null || release.draft) continue;
-                if (!current.Beta.HasValue && release.prerelease) continue;
+                yield return client.DownloadString(ReleasesApi + page.ToString(CultureInfo.InvariantCulture));
+                string link = client.ResponseHeaders["Link"];
+                if (link == null || link.IndexOf("rel=\"next\"", StringComparison.OrdinalIgnoreCase) < 0) yield break;
+            }
+        }
 
-                Match marker = CompanionVersionMarker.Match(release.body ?? string.Empty);
-                CompanionReleaseVersion version;
-                bool hasMarker = marker.Success;
-                string versionText = hasMarker ? marker.Groups["version"].Value : release.tag_name;
-                if (!CompanionReleaseVersion.TryParse(versionText, out version)) continue;
+        internal static CompanionUpdateRelease SelectLatest(IEnumerable<string> pages)
+        {
+            var serializer = new JavaScriptSerializer();
+            CompanionUpdateRelease latest = null;
+            foreach (string json in pages)
+            {
+                GitHubReleaseInfo[] releases = serializer.Deserialize<GitHubReleaseInfo[]>(json);
+                if (releases == null) throw new FormatException("GitHub returned no release list.");
+                foreach (var release in releases)
+                {
+                    if (release == null || release.draft || release.prerelease || release.assets == null) continue;
+                    string tag = release.tag_name;
+                    Version version;
+                    if (string.IsNullOrEmpty(tag) || tag[0] != 'v' || !Version.TryParse(tag.Substring(1), out version)
+                        || version.Build < 0 || version.Revision >= 0 || tag != "v" + version.ToString()) continue;
 
-                string url = release.html_url;
-                if (string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(release.tag_name))
-                    url = "https://github.com/N4UX-GIT/Offhand-DualMonitor/releases/tag/" + Uri.EscapeDataString(release.tag_name);
-                CompanionUpdateRelease candidate = new CompanionUpdateRelease { Version = version, Url = url };
-                if (hasMarker)
-                {
-                    if (latest == null || version.CompareTo(latest.Version) > 0) latest = candidate;
-                }
-                else if (legacyFallback == null || version.CompareTo(legacyFallback.Version) > 0)
-                {
-                    legacyFallback = candidate;
+                    // An addon release can have the same kind of tag. Only this fork's portable
+                    // build publishes this exact unprefixed version in its ZIP filename.
+                    string zip = "Offhand-Companion-" + version + ".zip";
+                    if (!Array.Exists(release.assets, asset => asset != null && asset.name == zip)) continue;
+                    if (latest == null || version.CompareTo(latest.Version.Core) > 0)
+                        latest = new CompanionUpdateRelease {
+                            Version = new CompanionReleaseVersion { Core = version },
+                            Url = "https://github.com/" + Repository + "/releases/tag/" + tag
+                        };
                 }
             }
-
-            // Releases created before Beta 19 do not carry the Companion marker.
-            // Use their tags only while the repository has no marked releases.
-            if (latest == null) latest = legacyFallback;
-            if (latest == null)
-                throw new FormatException("No published Companion release metadata was found.");
             return latest;
         }
     }
 
     internal static class CompanionDistribution
     {
-        internal const string WebsiteUrl = "https://offhandwow.com/";
         internal const string SupportUrl = "https://www.offhandwow.com/support.html";
-        internal const string DiscordUrl = "https://discord.gg/J2P3SM6pAY";
-        internal const string CurseForgeUrl = "https://www.curseforge.com/wow/addons/offhand";
 
         internal const string StoreProductId = "9PL4PW84Q90W";
         internal const string StoreProductUri = "ms-windows-store://pdp/?ProductId=" + StoreProductId;
@@ -295,7 +313,7 @@ namespace Offhand.Companion
         {
             return storePackage
                 ? "The Companion does not collect telemetry, credentials, chat, or gameplay data. It does not configure Windows startup persistence or inspect process security tokens. Store installations quietly ask Microsoft's Windows Store service about available Companion updates after startup, at most once every six hours. Failed attempts also wait six hours before retrying. A local cache stores the check time, build and result. Clicking Store Updates or Update available opens the official Store page; Microsoft Store manages downloading and installation."
-                : "The Companion does not collect telemetry, credentials, chat, or gameplay data. It does not configure Windows startup persistence or inspect process security tokens. The Companion itself contacts the official GitHub Releases API only when you click Check for Updates. Release checksums, source, and build provenance are published with official GitHub releases.";
+                : "The Companion does not collect telemetry, credentials, chat, or gameplay data. It does not configure Windows startup persistence or inspect process security tokens. Check for Updates reads portable Companion releases from Iceskull7/Offhand-DualMonitor through the GitHub Releases API. You can open the matching release page to download the ZIP and its checksum.";
         }
     }
 
@@ -3422,16 +3440,6 @@ namespace Offhand.Companion
             return null;
         }
 
-        private static CompanionReleaseVersion CurrentCompanionVersion()
-        {
-            var informational = (AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
-                Assembly.GetExecutingAssembly(), typeof(AssemblyInformationalVersionAttribute));
-            CompanionReleaseVersion version;
-            return informational != null
-                && CompanionReleaseVersion.TryParse(informational.InformationalVersion, out version)
-                ? version : null;
-        }
-
         internal static bool SupportsTopologySchema(string wowDir,int schema)
         {
             var install=Inspect(wowDir);
@@ -3546,8 +3554,7 @@ namespace Offhand.Companion
                 }
                 if (!string.IsNullOrWhiteSpace(result.MinimumCompanionVersion))
                 {
-                    CompanionReleaseVersion required;
-                    CompanionReleaseVersion current = CurrentCompanionVersion();
+                    CompanionReleaseVersion required, current;
                     if (!CompanionReleaseVersion.TryParse(result.MinimumCompanionVersion, out required))
                     {
                         result.SetupHint = "Reinstall Offhand for this client and check again.";
@@ -3556,11 +3563,12 @@ namespace Offhand.Companion
                             + result.MinimumCompanionVersion + ".";
                         return result;
                     }
-                    if (current == null || current.CompareTo(required) < 0)
+                    if (!CompanionReleaseVersion.TryParse(CompanionVersion.AddonCompatibility, out current) || current.CompareTo(required) < 0)
                     {
-                        result.SetupHint = "Update Companion to " + required.Display + " or newer.";
+                        result.SetupHint = "Update Companion to a release that supports this addon.";
                         result.Reason = "Offhand " + (result.ReleaseTag ?? "addon")
-                            + " requires Companion " + required.Display + " or newer.";
+                            + " requires upstream Companion compatibility " + required.Display
+                            + " or newer. This build supports " + CompanionVersion.AddonCompatibility + ".";
                         return result;
                     }
                 }
@@ -3956,13 +3964,6 @@ namespace Offhand.Companion
             return string.Format("{{ x = {0}, y = {1}, width = {2}, height = {3} }}", left, bottom, rect.Width, rect.Height);
         }
 
-        private static string CurrentVersion()
-        {
-            return (Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()
-                ?? new AssemblyInformationalVersionAttribute(CompanionForm.BaseVersion))
-                .InformationalVersion;
-        }
-
         private static string ProfileFields(MonitorSelection.Plan plan)
         {
             return "workspaceProfileID = "+(plan.MultiRegion&&plan.WorkspaceProfileID!=null?LuaString(plan.WorkspaceProfileID):"nil")
@@ -4081,7 +4082,7 @@ namespace Offhand.Companion
                 || !content.Contains("\r\n  " + LayoutFields(plan, displays) + ",\r\n"))
                 return BridgeMatch.DifferentLayout;
 
-            return content.Contains("companionVersion = " + LuaString(CurrentVersion()))
+            return content.Contains("companionVersion = " + LuaString(CompanionVersion.AddonCompatibility))
                 && content.Contains("\r\n  " + PanelScaleFields(plan, displays) + ",\r\n")
                 ? BridgeMatch.Current : BridgeMatch.NeedsRefresh;
         }
@@ -4120,7 +4121,7 @@ namespace Offhand.Companion
                 "-- Generated by Offhand Companion. Do not edit while the Companion is running.\r\n" +
                 "OffhandCompanionTopology = {\r\n" +
                 "  schema = "+plan.TopologySchema+", generatedAt = " + LuaString(DateTime.UtcNow.ToString("o")) + ",\r\n" +
-                "  companionVersion = " + LuaString(CurrentVersion()) + ",\r\n" +
+                "  companionVersion = " + LuaString(CompanionVersion.AddonCompatibility) + ",\r\n" +
                 "  " + LayoutFields(plan, displays) + ",\r\n" +
                 "  " + PanelScaleFields(plan,displays) + ",\r\n" +
                 "}\r\n";
@@ -6013,8 +6014,10 @@ namespace Offhand.Companion
         internal const string BaseVersion = "2.1.2";
 #elif RDP_TEST
         internal const string BaseVersion = "2.1.3";
-#else
+#elif UI_PREVIEW
         internal const string BaseVersion = "2.1.9-beta.6";
+#else
+        internal const string BaseVersion = CompanionVersion.Product;
 #endif
 #if UI_PREVIEW
         internal const string ReleaseLabel = "UI Preview 5";
@@ -7315,26 +7318,31 @@ namespace Offhand.Companion
                     {
                         wc.Headers.Add("User-Agent", "Offhand-Companion");
                         wc.Headers.Add("Accept", "application/vnd.github+json");
-                        string json = wc.DownloadString("https://api.github.com/repos/N4UX-GIT/Offhand-DualMonitor/releases?per_page=30");
                         var informational = Assembly.GetExecutingAssembly()
                             .GetCustomAttribute<AssemblyInformationalVersionAttribute>();
                         CompanionReleaseVersion current;
                         if (informational == null || !CompanionReleaseVersion.TryParse(informational.InformationalVersion, out current))
                             throw new FormatException("The installed Companion version was not recognized.");
-                        CompanionUpdateRelease latest = CompanionUpdatePolicy.SelectLatest(json, current);
+                        CompanionUpdateRelease latest = CompanionUpdatePolicy.SelectLatest(CompanionUpdatePolicy.ReadReleasePages(wc));
 
                         CompleteUpdateCheck(new Action(() =>
                         {
-                            if (latest.Version.CompareTo(current) > 0)
+                            if (latest == null)
+                            {
+                                const string message = "No stable portable Companion package was found in the Iceskull7 releases.";
+                                AddLog(message);
+                                MessageBox.Show(message, "Companion Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            }
+                            else if (latest.Version.CompareTo(current) > 0)
                             {
                                 AddLog("UPDATE AVAILABLE: " + latest.Version.Display);
-                                if (MessageBox.Show("Offhand Companion " + latest.Version.Display + " is available.\n\nOpen the official GitHub release page?", "Update Available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-                                    System.Diagnostics.Process.Start(latest.Url ?? "https://github.com/N4UX-GIT/Offhand-DualMonitor/releases");
+                                if (MessageBox.Show("Offhand Companion " + latest.Version.Display + " is available.\n\nOpen the Iceskull7 release page to download the portable ZIP?", "Update Available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                                    System.Diagnostics.Process.Start(latest.Url);
                             }
                             else
                             {
                                 AddLog("Companion is up to date (" + current.Display + ").");
-                                MessageBox.Show("You are running the latest published Companion version.", "No Update Available", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                MessageBox.Show("No newer stable portable Companion release is available.", "No Update Available", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             }
                         }));
                     }
@@ -7344,7 +7352,7 @@ namespace Offhand.Companion
                     CompleteUpdateCheck(new Action(() =>
                     {
                         AddLog("Update check failed: " + ex.Message);
-                        MessageBox.Show("The Companion could not check the official GitHub releases.\n\n" + ex.Message + "\n\nNo automatic retry will be made.", "Update Check Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show("The Companion could not check the Iceskull7 GitHub releases.\n\n" + ex.Message + "\n\nNo automatic retry will be made.", "Update Check Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }));
                 }
             });
@@ -7529,7 +7537,7 @@ namespace Offhand.Companion
             // Header Panel
             Panel headerPanel = new Panel();
             headerPanel.Location = new Point(0, 0);
-            headerPanel.Size = new Size(548, 144);
+            headerPanel.Size = new Size(548, 115);
             headerPanel.BackColor = Color.FromArgb(15, 15, 18);
             headerPanel.Paint += (s, e) =>
             {
@@ -7616,21 +7624,6 @@ namespace Offhand.Companion
             verLabel.BackColor = Color.Transparent;
             headerPanel.Controls.Add(verLabel);
             uiToolTips.SetToolTip(verLabel, "Addon version comes from the running WoW client's installed files. Confirm Offhand is enabled in WoW; file detection does not confirm it is loaded.");
-
-            Button website = CreateButton("Website", 104, 86, 78, 25, cBtnBg, cText, cBorderDim);
-            website.Click += (s, e) => OpenCommunityLink(CompanionDistribution.WebsiteUrl, "the Offhand website");
-            headerPanel.Controls.Add(website);
-            uiToolTips.SetToolTip(website, "Open the Offhand website in your default browser.");
-
-            Button discord = CreateButton("Discord", 190, 86, 78, 25, cBtnBg, cText, cBorderDim);
-            discord.Click += (s, e) => OpenCommunityLink(CompanionDistribution.DiscordUrl, "the Offhand Discord invite");
-            headerPanel.Controls.Add(discord);
-            uiToolTips.SetToolTip(discord, "Open the Offhand Discord invite in your default browser.");
-
-            Button curseForge = CreateButton("CurseForge", 276, 86, 96, 25, cBtnBg, cText, cBorderDim);
-            curseForge.Click += (s, e) => OpenCommunityLink(CompanionDistribution.CurseForgeUrl, "Offhand on CurseForge");
-            headerPanel.Controls.Add(curseForge);
-            uiToolTips.SetToolTip(curseForge, "Open the Offhand addon page on CurseForge in your default browser.");
 
             Button btnHelp = CreateButton("?", 470, 12, 34, 34, cBtnPrimaryBg, cGoldBright, cGold);
             btnHelp.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -8039,7 +8032,7 @@ namespace Offhand.Companion
             this.Controls.Add(btnCheckUpdates);
             uiToolTips.SetToolTip(btnCheckUpdates, isStorePackage
                 ? CompanionDistribution.StoreUpdateTip(StoreUpdateState.NotChecked)
-                : "Contact the official GitHub Releases API once to compare versions. The Companion never checks for updates automatically.");
+                : "Check Iceskull7/Offhand-DualMonitor on GitHub for a newer stable portable Companion release.");
 
             Button btnExit = CreateButton("Exit Companion", 356, 1000, 152, 30, cBtnDanger, Color.FromArgb(235, 130, 130), Color.FromArgb(140, 45, 45));
             btnExit.Click += (s, e) => { ExitApplication(); };
@@ -8086,16 +8079,17 @@ namespace Offhand.Companion
             return !settings.TryGetValue("CompanionTutorialSeen", out value) || !bool.TryParse(value, out seen) || !seen;
         }
 
+        // Preserve the main project's last-seen marker when both editions share a settings file.
+        internal const string LastSeenVersionKey = "ForkCompanionLastSeenVersion";
+
         internal static bool UpdateNoticeNeeded(Dictionary<string, string> settings)
         {
-            // New installs and older users meeting the tutorial for the first
-            // time get that introduction alone. Legacy 2.1.6 users have the
-            // tutorial flag but no release marker yet, so see this notice once.
+            // A new installation sees the tutorial first. Existing users see the fork release notes once.
             if (TutorialNeeded(settings)) return false;
             string value;
             CompanionReleaseVersion seen, current;
             if (!CompanionReleaseVersion.TryParse(BaseVersion, out current)) return false;
-            return !settings.TryGetValue("CompanionLastSeenVersion", out value)
+            return !settings.TryGetValue(LastSeenVersionKey, out value)
                 || !CompanionReleaseVersion.TryParse(value, out seen)
                 || current.CompareTo(seen) > 0;
         }
@@ -8105,9 +8099,9 @@ namespace Offhand.Companion
             string value;
             CompanionReleaseVersion seen, current;
             if (!CompanionReleaseVersion.TryParse(BaseVersion, out current)) return false;
-            if (settings.TryGetValue("CompanionLastSeenVersion", out value)
+            if (settings.TryGetValue(LastSeenVersionKey, out value)
                 && CompanionReleaseVersion.TryParse(value, out seen) && seen.CompareTo(current) >= 0) return false;
-            settings["CompanionLastSeenVersion"] = BaseVersion;
+            settings[LastSeenVersionKey] = BaseVersion;
             return true;
         }
 
@@ -8758,14 +8752,7 @@ namespace Offhand.Companion
                     lblHeaderVersion.Top = lblHeaderSubtitle.Bottom + headerGap;
                     lblHeaderVersion.Height = TextRenderer.MeasureText(lblHeaderVersion.Text, lblHeaderVersion.Font,
                         new Size(lblHeaderVersion.Width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
-                    int bottom = lblHeaderVersion.Bottom;
-                    foreach (Control link in dashboardHeader.Controls) {
-                        if (!(link is Button)) continue;
-                        if (link.Text != "Website" && link.Text != "Discord" && link.Text != "CurseForge") continue;
-                        link.Top = lblHeaderVersion.Bottom + (int)Math.Ceiling(6 * scale);
-                        bottom = Math.Max(bottom, link.Bottom);
-                    }
-                    dashboardHeader.Height = bottom + inset;
+                    dashboardHeader.Height = lblHeaderVersion.Bottom + inset;
                 }
                 foreach (var section in dashboardSections.Values)
                 {
@@ -8974,7 +8961,7 @@ namespace Offhand.Companion
             AppendHelpSection(guide, sectionFont, "Updates and support",
                 CompanionDistribution.UpdateHelpText(isStorePackage),
                 CompanionDistribution.PrivacyNetworkText(isStorePackage),
-                "Website, Discord and CurseForge buttons open your default browser. For support, include the exact symptom, client, display arrangement, copied display diagnostics and /offhand diag. Review logs for private details before sharing.");
+                "For support, include the exact symptom, client, display arrangement, copied display diagnostics and /offhand diag. Review logs for private details before sharing.");
         }
 
         internal Form CreateHelpDialog(bool displayTroubleshooting)
@@ -9069,25 +9056,15 @@ namespace Offhand.Companion
             {
                 if (whatsNew)
                 {
-                    AppendHelpSection(guide, sectionFont, "New features",
-                        "Try a display layout for 20 seconds. In Configuration, choose Test WoW Span. Review which display will hold the game and which will hold your panels. Choose Start test, then Keep span if the layout fits. Type /reload in WoW after keeping a new layout.",
-                        "To undo the trial, select Undo, press Escape in the trial dialog or let the countdown finish. WoW returns to its previous window.");
-                    AppendHelpSection(guide, sectionFont, "Measure a manually positioned window",
-                        "With addon Beta 45 or later, select your WoW client and keep background monitoring on. Auto-span can stay off. Move or resize WoW, wait a few seconds, then type /reload.",
-                        "Open /offhand wizard or /offhand diag to see whether an edge of your manually positioned window clips Mainhand or a workspace, and by how many physical pixels.");
-                    AppendHelpSection(guide, sectionFont, "Improved display alignment",
-                        "The span review shows how many pixels the planned window covers compared with Mainhand. When the current WoW window can be measured, the activity log also shows the change from its current size.",
-                        "If your monitors touch on the desk but Windows shows a gap or offset, inspect the outlines in Advanced > Display Diagnostics. Arrange their edges in Windows Display Settings to match your desk.");
-                    AppendHelpSection(guide, sectionFont, "If a Forever span shrinks after a few seconds",
-                        "After a manual Span WoW Now with a standard local layout, the activity log records if WoW returns to its old size. It distinguishes an observed resize from a Restore performed by Companion. Automatic recovery requires a matching earlier Restore Window and unchanged focus and display mode.",
-                        "Before restoring manually, open Advanced > Display Diagnostics > Copy Display Diagnostics and include the result in your report.");
-                    AppendHelpSection(guide, sectionFont, "Bug fixes",
-                        "Mirrored displays are selected as one desktop. If a monitor duplicates to an HDMI receiver, select that desktop once under Span displays. If Windows changes the mirror group, reselect the affected desktop and Mainhand before spanning again.",
-                        "For a custom layout, open Advanced > Workspace layout, review the display assigned to each affected area, and save.");
-                    AppendHelpSection(guide, sectionFont, "Close the dashboard or exit Companion",
-                        "The title-bar X hides the dashboard in the Windows notification area. Background monitoring continues if it was enabled. Choose Exit Companion from the tray menu to stop monitoring. Exiting now releases the tray menu and stops pending updates that could trigger a shutdown error.");
-                    AppendHelpSection(guide, sectionFont, "Try Companion on macOS or Linux",
-                        "Companion test builds for macOS and Linux are available in the Offhand Discord. Join the Offhand channels to download a test build and share feedback.");
+                    AppendHelpSection(guide, sectionFont, "Choose and arrange your WoW clients",
+                        "On Setup, select the client you want Offhand to span. Open Multibox to assign running clients to slots and monitors. Preview their positions on the map, then choose Apply layout.",
+                        "Use Character names to label clients that share a window title. Remove Title Bars gives each game its whole slot. Use full monitor (cover taskbar) includes the area reserved by Windows.");
+                    AppendHelpSection(guide, sectionFont, "Activate windows by hovering",
+                        "Enable Hover to activate windows to switch the active window when the pointer rests over it. The delay and bring-to-front controls change this Windows desktop setting for all applications.");
+                    AppendHelpSection(guide, sectionFont, "Keep or restore window positions",
+                        "By default, Exit Companion restores the arranged windows. Select Keep layout after Exit Companion to leave them in place. Reopen Multibox and choose Restore windows while those WoW clients are still running.");
+                    AppendHelpSection(guide, sectionFont, "Companion updates",
+                        "This fork starts its own release series at 1.0.0. Check for Updates looks for Companion releases published by Iceskull7. The Offhand addon keeps its own version and can be updated separately.");
                 }
                 else if (displayTroubleshooting)
                 {

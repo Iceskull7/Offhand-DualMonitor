@@ -1,8 +1,8 @@
 # Offhand Multibox Companion
 
-This portable Windows Companion is built from the Iceskull7 fork of Offhand.
-Download the ZIP and its checksum from the same [fork release](https://github.com/Iceskull7/Offhand-DualMonitor/releases).
-Run `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell and compare the result with `checksums-sha256.txt`.
+The Iceskull7 fork of the Windows Companion has its own version numbers starting at **1.0.0**. If you used a `multibox-*` release, the new build reads your existing Companion settings. The dashboard header shows the Companion version alongside the detected addon version.
+
+Download the portable ZIP and `checksums-sha256.txt` from the same release. In PowerShell, run `Get-FileHash -Algorithm SHA256 <zip-file>` and compare the result with the checksum. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
 
 1. Exit any running Offhand Companion from its tray menu. Extract the ZIP and start `Offhand.exe`.
 2. Start your WoW clients in windowed mode. **Setup** and **Multibox** show names from window titles such as `WoW - Amnesia-Heals`. If the clients have identical titles, open **Character names**, choose **Pick in WoW**, then activate the game window you want to name. Select a character and realm from the list or type a name, then save. The list comes from that installation's local character folders.
@@ -26,6 +26,6 @@ To check a client that still misses clicks, select **Check hover focus**. Move t
 
 Use **Setup** for Offhand spanning and **Advanced** for the original workspace options. To include a currently spanned client in a Multibox layout, first use **Restore Window** in Setup.
 
-Use the fork releases page for Multibox updates. The Companion’s built-in update check follows the upstream Companion channel.
+Choose **Check for Updates** to look for a newer stable Companion from this fork. If one is available, you can open its release page to download it.
 
 The in-game addon is available from the [upstream Offhand project](https://github.com/N4UX-GIT/Offhand-DualMonitor/releases).

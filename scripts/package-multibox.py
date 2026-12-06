@@ -12,15 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag", help="Release tag, e.g. multibox-1.0.0")
+    parser.add_argument("tag", help="Stable fork release tag, e.g. v1.0.0")
     parser.add_argument("executable", type=Path, help="Output of Companion/build.bat")
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
-    if not re.fullmatch(r"multibox-\d+\.\d+\.\d+", args.tag):
-        parser.error("Expected multibox-MAJOR.MINOR.PATCH")
+    component = r"(?:0|[1-9][0-9]*)"
+    if not re.fullmatch(rf"v{component}\.{component}\.{component}", args.tag):
+        parser.error("Expected a stable vMAJOR.MINOR.PATCH tag without leading zeroes")
 
     args.destination.mkdir(parents=True, exist_ok=True)
-    archive = args.destination / f"Offhand-Companion-{args.tag}.zip"
+    archive = args.destination / f"Offhand-Companion-{args.tag[1:]}.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:
         package.write(args.executable, "Offhand.exe")
         package.write(ROOT / "Companion/LICENSE", "LICENSE")

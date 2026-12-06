@@ -206,16 +206,50 @@ namespace Offhand.Companion {
             finally { Directory.Delete(root, true); }
         }
 
+        private static string Release(string tag, string zip, bool draft = false, bool prerelease = false)
+        {
+            return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {
+                tag_name = tag, assets = new[] { new { name = zip } }, draft, prerelease,
+                html_url = "https://example.invalid/another-repository",
+                body = "<!-- offhand-companion-version: 99.0.0 -->"
+            });
+        }
+
+        internal static void CheckForkUpdates()
+        {
+            string legacy = Release("multibox-1.3.0", "Offhand-Companion-multibox-1.3.0.zip");
+            string addon = Release("v9.0.0", "Offhand-v9.0.0.zip");
+            string upstream = Release("v2.1.9", "Offhand-Companion-v2.1.9.zip");
+            string beta = Release("v2.0.0-beta.1", "Offhand-Companion-2.0.0-beta.1.zip");
+            string preview = Release("v3.0.0", "Offhand-Companion-3.0.0.zip", prerelease: true);
+            string draft = Release("v4.0.0", "Offhand-Companion-4.0.0.zip", draft: true);
+            string mismatch = Release("v2.0.0", "Offhand-Companion-1.0.0.zip");
+            string noncanonical = Release("v01.0.0", "Offhand-Companion-1.0.0.zip");
+            string oldFeed = "[" + string.Join(",", new[] { legacy, addon, upstream, beta, preview, draft, mismatch, noncanonical }) + "]";
+            Check(CompanionUpdatePolicy.SelectLatest(new[] { oldFeed }) == null);
+            Check(CompanionUpdatePolicy.SelectLatest(new[] { "[]" }) == null);
+            string baseline = Release("v1.0.0", "Offhand-Companion-1.0.0.zip");
+            var first = CompanionUpdatePolicy.SelectLatest(new[] { oldFeed, "[" + baseline + "]" });
+            Check(first.Version.Display == "v1.0.0");
+            string ninth = Release("v1.0.9", "Offhand-Companion-1.0.9.zip");
+            string tenth = Release("v1.0.10", "Offhand-Companion-1.0.10.zip");
+            var latest = CompanionUpdatePolicy.SelectLatest(new[] { "[" + ninth + "]", oldFeed,
+                "[" + tenth + "," + baseline + "]" });
+            Check(latest.Version.CompareTo(first.Version) > 0 && latest.Version.Display == "v1.0.10");
+            Check(latest.Url == "https://github.com/Iceskull7/Offhand-DualMonitor/releases/tag/v1.0.10");
+        }
+
         public static void Main() {
             CheckWindowCoverage();
             CheckDisplayAlignment();
             CheckCoACanvas();
             CheckCompanionInstanceGuard();
-            Check(CompanionForm.FullVersion == "2.1.9-beta.6");
+            Check(CompanionForm.FullVersion == "1.0.0");
             var assembly = System.Reflection.Assembly.GetExecutingAssembly();
-            Check(assembly.GetName().Version == new Version(2,1,9,0));
+            Check(assembly.GetName().Version == new Version(1,0,0,0));
             Check(((System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
-                assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute))).InformationalVersion == "2.1.9-beta.6");
+                assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute))).InformationalVersion == CompanionForm.FullVersion);
+            Check(CompanionVersion.AddonCompatibility == "2.1.9-beta.6");
             Check(CompanionDistribution.UpdateButtonText(true) == "Store Updates");
             Check(CompanionDistribution.UpdateButtonText(false) == "Check for Updates");
             Check(CompanionDistribution.UpdateMenuText(true).Contains("Microsoft Store"));
@@ -235,22 +269,7 @@ namespace Offhand.Companion {
                 && beta18.CompareTo(beta15) > 0 && beta19.CompareTo(beta18) > 0
                 && stable.CompareTo(beta19) > 0 && newer.CompareTo(stable) > 0);
             Check(!CompanionReleaseVersion.TryParse("2.1.2-preview.1", out newer));
-            string betaFeed = "["
-                + "{\"tag_name\":\"v2.1.2-beta.21\",\"html_url\":\"https://example.invalid/addon-21\",\"body\":\"<!-- offhand-companion-version: 2.1.2-beta.19 -->\",\"draft\":false,\"prerelease\":true},"
-                + "{\"tag_name\":\"v2.1.2-beta.20\",\"html_url\":\"https://example.invalid/companion-20\",\"body\":\"<!-- offhand-companion-version: 2.1.2-beta.20 -->\",\"draft\":false,\"prerelease\":true},"
-                + "{\"tag_name\":\"v2.1.2-beta.22\",\"html_url\":\"https://example.invalid/draft-22\",\"body\":\"<!-- offhand-companion-version: 2.1.2-beta.22 -->\",\"draft\":true,\"prerelease\":true}"
-                + "]";
-            CompanionUpdateRelease betaUpdate = CompanionUpdatePolicy.SelectLatest(betaFeed, beta19);
-            Check(betaUpdate.Version.Display == "v2.1.2 Beta 20" && betaUpdate.Url.EndsWith("companion-20"));
-            string stableFeed = "["
-                + "{\"tag_name\":\"v3.1.0-beta.1\",\"html_url\":\"https://example.invalid/beta\",\"body\":\"<!-- offhand-companion-version: 3.1.0-beta.1 -->\",\"draft\":false,\"prerelease\":true},"
-                + "{\"tag_name\":\"v3.0.0\",\"html_url\":\"https://example.invalid/stable\",\"body\":\"<!-- offhand-companion-version: 3.0.0 -->\",\"draft\":false,\"prerelease\":false}"
-                + "]";
-            CompanionUpdateRelease stableUpdate = CompanionUpdatePolicy.SelectLatest(stableFeed, stable);
-            Check(stableUpdate.Version.Display == "v3.0.0" && stableUpdate.Url.EndsWith("stable"));
-            string legacyFeed = "[{\"tag_name\":\"v2.1.2-beta.18\",\"html_url\":\"https://example.invalid/legacy-18\",\"body\":\"Older release without marker\",\"draft\":false,\"prerelease\":false}]";
-            CompanionUpdateRelease legacyUpdate = CompanionUpdatePolicy.SelectLatest(legacyFeed, beta19);
-            Check(legacyUpdate.Version.Display == "v2.1.2 Beta 18" && legacyUpdate.Url.EndsWith("legacy-18"));
+            CheckForkUpdates();
             Check(!CompanionDefaults.AutoSpanOnLaunch);
             Check(AutoSpanAttemptPolicy.ShouldAttempt(true, true, true, true,
                 false, false, false));

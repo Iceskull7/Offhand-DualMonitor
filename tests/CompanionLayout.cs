@@ -351,18 +351,8 @@ namespace Offhand.Companion
                     var help = One<Button>(form, button => button.Text == "?");
                     if (help.Left < 0 || help.Right > help.Parent.ClientSize.Width)
                         throw new Exception("Header help button escaped responsive layout");
-                    var website = One<Button>(help.Parent, button => button.Text == "Website");
-                    var discord = One<Button>(help.Parent, button => button.Text == "Discord");
-                    var curseForge = One<Button>(help.Parent, button => button.Text == "CurseForge");
-                    var version = One<Label>(help.Parent, label => label.Text.StartsWith("v2."));
-                    if (website.Top < version.Bottom || discord.Top != website.Top || curseForge.Top != website.Top ||
-                        website.Left != version.Left || website.Right >= discord.Left || discord.Right >= curseForge.Left ||
-                        !help.Parent.ClientRectangle.Contains(website.Bounds) ||
-                        !help.Parent.ClientRectangle.Contains(discord.Bounds) ||
-                        !help.Parent.ClientRectangle.Contains(curseForge.Bounds) ||
-                        help.Bounds.IntersectsWith(website.Bounds) || help.Bounds.IntersectsWith(discord.Bounds) ||
-                        help.Bounds.IntersectsWith(curseForge.Bounds))
-                        throw new Exception("Header links must fit in one aligned row below the version at " + factor + "x.");
+                    if (Descendants(help.Parent).Any(control => control is LinkLabel || (control is Button && control != help)))
+                        throw new Exception("Only the in-app Help button should be present in the dashboard header.");
                     if (stack.Right > viewport.ClientSize.Width - viewport.Padding.Right || viewport.HorizontalScroll.Visible || form.HorizontalScroll.Visible)
                         throw new Exception("Dashboard needs horizontal scrolling at " + factor + "x: stack=" + stack.Bounds + ", viewport=" + viewport.ClientSize);
                     var statusRows = status.Controls.OfType<Label>().Where(label => label != summary).OrderBy(label => label.Top).ToArray();
@@ -665,7 +655,7 @@ namespace Offhand.Companion
             var tagline = One<Label>(form, label => label.AccessibleName == "Brand tagline");
             var title = One<Label>(tagline.Parent, label => label.Text == "OFFHAND");
             var subtitle = One<Label>(tagline.Parent, label => label.Text == "Multi-Monitor Companion for World of Warcraft");
-            var website = One<Button>(tagline.Parent, button => button.Text == "Website");
+            var logo = One<PictureBox>(tagline.Parent, picture => true);
             Rectangle stable = form.Bounds;
             foreach (AddonStatus status in new[] {
                 new AddonStatus { Installed = true, Version = "2.1.5", ReleaseTag = "beta.28" },
@@ -678,9 +668,10 @@ namespace Offhand.Companion
                     version.Text != CompanionForm.HeaderVersionText(status, status != null))
                     throw new Exception("Header versions and creator credit did not follow addon detection.");
                 if (title.Bottom > tagline.Top || tagline.Bottom > subtitle.Top || subtitle.Bottom > version.Top ||
-                    version.Bottom >= website.Top || !tagline.Parent.ClientRectangle.Contains(version.Bounds) || form.Bounds != stable)
+                    Math.Abs(tagline.Parent.ClientSize.Height - version.Bottom - logo.Left) > 2 ||
+                    !tagline.Parent.ClientRectangle.Contains(version.Bounds) || form.Bounds != stable)
                     throw new Exception("Brand header rows overlap or resize the window at " + factor + "x: "
-                        + title.Bounds + "/" + tagline.Bounds + "/" + subtitle.Bounds + "/" + version.Bounds + "/" + website.Bounds
+                        + title.Bounds + "/" + tagline.Bounds + "/" + subtitle.Bounds + "/" + version.Bounds
                         + "; header=" + tagline.Parent.ClientRectangle + "; bounds=" + form.Bounds + "; expected=" + stable);
                 var measured = TextRenderer.MeasureText(version.Text, version.Font, new Size(version.Width, int.MaxValue),
                     TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
@@ -795,14 +786,10 @@ namespace Offhand.Companion
                 var guide=One<RichTextBox>(dialog, control=>true);
                 var close=One<Button>(dialog, button=>button.Text=="Got it");
                 var heading=One<Label>(dialog, label=>true);
-                if (!heading.Text.Contains(CompanionForm.BaseVersion) || !guide.Text.Contains("manually positioned")
-                    || !guide.Text.Contains("Auto-span can stay off") || !guide.Text.Contains("/reload")
-                    || !guide.Text.Contains("/offhand wizard") || !guide.Text.Contains("/offhand diag")
-                    || !guide.Text.Contains("Display Diagnostics"))
-                    throw new Exception("Update notes must explain manual window checks and display alignment.");
-                string[] sections = { "New features", "Measure a manually positioned window", "Improved display alignment",
-                    "If a Forever span shrinks", "Bug fixes", "Close the dashboard or exit Companion", "Try Companion on macOS or Linux" };
-                if (guide.Text.Contains("Conquest of Azeroth")) throw new Exception("Release guide must keep the platform test-build notice separate from client support documentation.");
+                if (!heading.Text.Contains(CompanionForm.BaseVersion))
+                    throw new Exception("Update notes must show the Companion product version.");
+                string[] sections = { "Choose and arrange your WoW clients", "Activate windows by hovering",
+                    "Keep or restore window positions", "Companion updates" };
                 int previousHeading = -1;
                 foreach (string section in sections) {
                     int index = guide.Text.IndexOf(section, StringComparison.Ordinal);
@@ -814,9 +801,8 @@ namespace Offhand.Companion
                 if (!guide.ReadOnly || !guide.TabStop || dialog.ActiveControl != guide || !guide.WordWrap ||
                     guide.ScrollBars != RichTextBoxScrollBars.Vertical || string.IsNullOrEmpty(guide.AccessibleName))
                     throw new Exception("Update notes must allow keyboard reading and vertical scrolling on opening.");
-                foreach (string action in new[] { "Keep span", "Undo", "Span displays", "Workspace layout", "physical pixels",
-                    "Copy Display Diagnostics", "matching earlier Restore Window", "macOS and Linux", "Offhand Discord",
-                    "title-bar X hides", "Exit Companion from the tray menu to stop monitoring", "Exiting now releases the tray menu" })
+                foreach (string action in new[] { "Apply layout", "Remove Title Bars", "Hover to activate windows",
+                    "Keep layout after Exit Companion", "Restore windows", "Check for Updates" })
                     if (!guide.Text.Contains(action)) throw new Exception("Update notes missing the player action: " + action);
                 if (BoundsInside(guide,dialog).Top<=heading.Bottom || BoundsInside(guide,dialog).Bottom>=BoundsInside(close,dialog).Top
                     || dialog.AcceptButton!=close || dialog.CancelButton!=close)

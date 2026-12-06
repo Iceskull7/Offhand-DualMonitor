@@ -8,7 +8,9 @@ Workspace Test 2. It makes no claim of Blizzard approval or Warden clearance.
 
 ## Download only from official sources
 
-Obtain the Offhand Companion from the project's official GitHub Releases page:
+Download the **Iceskull7 Multibox Companion** and its SHA-256 checksum from the same fork release. The portable fork has its own release numbers starting at 1.0.0. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
+
+Obtain the upstream Offhand Companion from its project's GitHub Releases page:
 
 https://github.com/N4UX-GIT/Offhand-DualMonitor/releases
 
@@ -204,9 +206,9 @@ It performs the following operations:
   installation when spanning. It contains only selected display device names,
   normalized rectangles, dimensions, mode, and generation time; it contains no
   gameplay, account, character, or chat data.
-- Makes one HTTPS request to the official GitHub Releases API only when the user
-  clicks **Check for Updates**. It opens the official release page only after an
-  update is found and the user confirms.
+- The portable fork queries the GitHub Releases API for `Iceskull7/Offhand-DualMonitor`
+  when the user clicks **Check for Updates**. It opens the matching release page
+  when a newer stable fork build is available and the user confirms.
 
 The application requests ordinary `asInvoker` privileges and does not request
 administrator access. It does not install a service, configure startup

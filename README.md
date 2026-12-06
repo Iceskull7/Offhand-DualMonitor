@@ -12,7 +12,7 @@
   [![Portable, Linux, and manual options](https://img.shields.io/badge/Companion-Portable_%26_manual_options-181717?style=for-the-badge&logo=github)](https://offhandwow.com/companion.html)
 </div>
 
-**Multibox Companion for Windows (Iceskull7 fork).** Use the **Multibox** monitor map to assign each WoW window to a slot. The **Setup** tab handles Offhand spanning. [Setup guide](Companion/MULTIBOX.md) | [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases)
+**Multibox Companion for Windows (Iceskull7 fork).** The fork has its own version numbers starting at **1.0.0**. Use **Multibox** to assign each WoW client to a monitor and **Setup** for Offhand spanning. [Download the fork Companion](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest) · [Setup guide](Companion/MULTIBOX.md)
 
 In Beta 47, open **Addon Tools > Find Addon Windows** to find eligible addon windows on Retail, Classic, and Forever. You can place a fixed alert on either screen or use **Remember a Window** to save a movable window on Offhand. Type `/offhand whatsnew` for the in-game guide. [Changelog](CHANGELOG.md)
 
