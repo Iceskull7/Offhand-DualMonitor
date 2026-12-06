@@ -255,7 +255,7 @@ namespace Offhand.Companion
             var half = MultiboxWindows.Slots(display.WorkingArea, 2, MultiboxLayout.Columns)[0];
             var marked = new HashSet<IntPtr>();
             int changes = 0;
-            bool refuseNextMark = false;
+            bool refuseNextMark = false, refuseNextUnmark = false;
             var windows = new MultiboxWindows(delegate(IntPtr window, bool enabled)
             {
                 Check(window == first.Handle || window == second.Handle, "A foreign window was sent to the taskbar presenter.");
@@ -269,7 +269,15 @@ namespace Offhand.Companion
                         throw new InvalidOperationException("Synthetic failure after a fullscreen mark.");
                     }
                 }
-                else marked.Remove(window);
+                else
+                {
+                    marked.Remove(window);
+                    if (refuseNextUnmark)
+                    {
+                        refuseNextUnmark = false;
+                        throw new InvalidOperationException("Synthetic failure after clearing a fullscreen mark.");
+                    }
+                }
             });
 
             try
@@ -288,6 +296,12 @@ namespace Offhand.Companion
                 windows.Apply(first, monitor, true, monitor);
                 windows.Apply(second, monitor, true, monitor);
                 Check(marked.Contains(second.Handle), "The second test client could not be marked.");
+                refuseNextUnmark = true;
+                bool clearFailed = false;
+                try { windows.Apply(first, half, true, monitor); }
+                catch (Exception) { clearFailed = true; }
+                Check(clearFailed && !refuseNextUnmark && marked.SetEquals(new[] { first.Handle, second.Handle })
+                    && ClientArea(first.Handle) == monitor, "A failed unmark must roll back to full-monitor placement and its shell mark.");
                 windows.Apply(first, half, true, monitor);
                 Check(marked.SetEquals(new[] { second.Handle }) && ClientArea(first.Handle) == half,
                     "Changing a fullscreen client into a split slot must clear only its own mark.");
