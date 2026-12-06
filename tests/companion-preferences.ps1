@@ -30,7 +30,8 @@ try {
         throw 'Portable update checks must query the fork release list and select its stable portable package.'
     }
     $binaryVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($testExe)
-    if ($binaryVersion.ProductVersion -ne '1.0.0' -or $binaryVersion.FileVersion -ne '1.0.0.0') {
+    if ($binaryVersion.ProductVersion -notmatch '^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$' -or
+        $binaryVersion.FileVersion -ne ($binaryVersion.ProductVersion + '.0')) {
         throw 'Companion binary metadata must identify the fork release build.'
     }
     [xml] $appManifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Companion\Source\app.manifest') -Raw

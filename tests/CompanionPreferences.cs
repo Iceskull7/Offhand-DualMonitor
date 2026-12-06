@@ -239,17 +239,26 @@ namespace Offhand.Companion {
             Check(latest.Url == "https://github.com/Iceskull7/Offhand-DualMonitor/releases/tag/v1.0.10");
         }
 
+        internal static void CheckReleaseIdentity()
+        {
+            var assembly = typeof(CompanionForm).Assembly;
+            var file = System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location);
+            string product = file.ProductVersion;
+            Version version;
+            Check(Version.TryParse(product, out version) && version.Build >= 0
+                && version.Revision == -1 && version.ToString() == product);
+            Check(CompanionVersion.Product == product && CompanionForm.BaseVersion == product
+                && CompanionForm.FullVersion == product);
+            Check(file.FileVersion == product + ".0" && assembly.GetName().Version.ToString() == file.FileVersion);
+            Check(CompanionVersion.AddonCompatibility == "2.1.9-beta.6");
+        }
+
         public static void Main() {
+            CheckReleaseIdentity();
             CheckWindowCoverage();
             CheckDisplayAlignment();
             CheckCoACanvas();
             CheckCompanionInstanceGuard();
-            Check(CompanionForm.FullVersion == "1.0.0");
-            var assembly = System.Reflection.Assembly.GetExecutingAssembly();
-            Check(assembly.GetName().Version == new Version(1,0,0,0));
-            Check(((System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
-                assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute))).InformationalVersion == CompanionForm.FullVersion);
-            Check(CompanionVersion.AddonCompatibility == "2.1.9-beta.6");
             Check(CompanionDistribution.UpdateButtonText(true) == "Store Updates");
             Check(CompanionDistribution.UpdateButtonText(false) == "Check for Updates");
             Check(CompanionDistribution.UpdateMenuText(true).Contains("Microsoft Store"));
@@ -477,10 +486,10 @@ namespace Offhand.Companion {
                 string futureAddon = Path.Combine(futureWow, "Interface", "AddOns", "Offhand");
                 Directory.CreateDirectory(futureAddon);
                 File.WriteAllText(Path.Combine(futureAddon, "Offhand_Forever.toc"),
-                    "## Interface: 16000\n## X-Offhand-Release: beta.20\n## X-Offhand-Companion-Protocol: 1\n## X-Offhand-Companion-Min-Version: 2.1.2-beta.19\n");
+                    "## Interface: 16000\n## X-Offhand-Release: beta.20\n## X-Offhand-Companion-Protocol: 1\n## X-Offhand-Companion-Min-Version: 2.1.9-beta.6\n");
                 Check(AddonInstallation.Inspect(futureWow).Installed);
                 File.WriteAllText(Path.Combine(futureAddon, "Offhand_Forever.toc"),
-                    "## Interface: 16000\n## X-Offhand-Companion-Protocol: 1\n## X-Offhand-Companion-Min-Version: 9.0.0\n");
+                    "## Interface: 16000\n## X-Offhand-Companion-Protocol: 1\n## X-Offhand-Companion-Min-Version: 2.1.9-beta.7\n");
                 Check(!AddonInstallation.Inspect(futureWow).Installed);
 
                 string legacyWow = Path.Combine(root, "legacy-compatible");

@@ -48,7 +48,7 @@ namespace Offhand.Companion
                             foreach(Control child in Children(notice)) {
                                 var text=child as RichTextBox;
                                 if(text!=null)Check(text.Text.Contains("Apply layout") && text.Text.Contains("Restore windows")
-                                    && text.Text.Contains("Check for Updates"), "Fork 1.0 release notes are missing");
+                                    && text.Text.Contains("Check for Updates"), "Fork release notes are missing");
                                 if(child is Button && child.Text=="Got it")dismiss=(Button)child;
                             }
                             Check(dismiss!=null,"Notice cannot be dismissed");
@@ -91,11 +91,13 @@ namespace Offhand.Companion
             Check(CompanionForm.RememberCompanionVersion(settings), "Acknowledgement must record the fork version");
             Check(settings["CompanionLastSeenVersion"] == "2.1.9-beta.6", "Switching back to upstream must preserve its acknowledgement");
             Check(!CompanionForm.UpdateNoticeNeeded(settings) && !CompanionForm.RememberCompanionVersion(settings), "Same version must not repeat/write");
-            settings[CompanionForm.LastSeenVersionKey] = "0.9.9";
+            settings[CompanionForm.LastSeenVersionKey] = CompanionVersion.Product + "-beta.1";
             Check(CompanionForm.UpdateNoticeNeeded(settings), "Older fork acknowledgement must show changes");
-            settings[CompanionForm.LastSeenVersionKey] = "1.1.0";
+            var current = new Version(CompanionVersion.Product);
+            string newer = new Version(current.Major, current.Minor, current.Build + 1).ToString();
+            settings[CompanionForm.LastSeenVersionKey] = newer;
             Check(!CompanionForm.UpdateNoticeNeeded(settings) && !CompanionForm.RememberCompanionVersion(settings)
-                && settings[CompanionForm.LastSeenVersionKey] == "1.1.0", "Rollback must preserve a newer fork acknowledgement");
+                && settings[CompanionForm.LastSeenVersionKey] == newer, "Rollback must preserve a newer fork acknowledgement");
             settings[CompanionForm.LastSeenVersionKey] = "bad";
             Check(CompanionForm.UpdateNoticeNeeded(settings), "Malformed fork acknowledgement can recover");
         }

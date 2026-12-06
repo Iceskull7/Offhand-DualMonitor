@@ -10,6 +10,8 @@ The portable fork uses its own release numbers starting at **1.0.0**. It reads t
 
 The fork keeps its planner UI in `Source/MultiboxDashboard.cs`, its monitor map in `Source/MultiboxMonitorMap.cs`, and its Windows placement and hover controls in `Source/MultiboxWindows.cs`. When integrating upstream changes, `production.rsp` lists the sources used by the production build and the Windows test fixtures.
 
+For a new portable release, set `CompanionVersion.Product` in `Source/Program.cs` to the fork's next version and update the four-part version in `Source/app.manifest`. After the Windows checks pass on `main`, push the matching tag, for example `v1.0.0`. The release workflow checks the compiled versions and publishes the tested ZIP. The addon's version check and topology files use `CompanionVersion.AddonCompatibility`, which tracks the integrated upstream Companion.
+
 ## Choose one setup method
 
 Use only one window-placement method: Companion (recommended on Windows),

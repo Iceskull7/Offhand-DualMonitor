@@ -306,7 +306,7 @@ namespace Offhand.Companion
         {
             return storePackage
                 ? "Store Updates: Companion quietly checks Microsoft Store after startup and then at most once every six hours, including while in the tray. Advanced and the Store button tooltip show the last check time in your local time. A failed or incomplete check is shown as an attempt. Update available means the Store reported an update. Click to open the official Store page and install when convenient. The Companion does not contact GitHub."
-                : "Check for Updates: Make a one-time HTTPS request to the official GitHub Releases API. Update checks never run automatically.";
+                : "Choose Check for Updates to compare your version with stable portable packages from Iceskull7/Offhand-DualMonitor using the GitHub Releases API.";
         }
 
         internal static string PrivacyNetworkText(bool storePackage)
@@ -8130,7 +8130,7 @@ namespace Offhand.Companion
             SuspendUiPolling();
             foreach (var section in dashboardSections.Values)
                 if (section.CanCollapse) SetDashboardSectionExpanded(section.Panel, false, false);
-            SelectDashboardPage(false);
+            ShowDashboardPage(DashboardPage.Setup, resizeWindow: false);
             tutorialSteps = CreateTutorialSteps();
             tutorialIndex = 0;
             tutorialOverlay = new TutorialOverlay();
@@ -8171,12 +8171,13 @@ namespace Offhand.Companion
             if (trayIcon != null && trayIcon.ContextMenuStrip != null) trayIcon.ContextMenuStrip.Enabled = true;
             AcceptButton = tutorialPreviousAccept;
             foreach (var section in tutorialSections) SetDashboardSectionExpanded(section.Key,section.Value,false);
-            ShowDashboardPage(tutorialPreviousPage);
-            dashboardScroll.AutoScrollPosition = tutorialPreviousScroll;
+            ShowDashboardPage(tutorialPreviousPage, resizeWindow: false);
             overlay.Dispose();
             if (tutorialPreviousFocus != null && !tutorialPreviousFocus.IsDisposed && tutorialPreviousFocus.CanFocus) tutorialPreviousFocus.Focus();
             if (remember) { appSettings["CompanionTutorialSeen"] = "True"; SaveConfig(); }
             ResumeUiPolling();
+            // Focusing a partially hidden control scrolls it into view in WinForms.
+            dashboardScroll.AutoScrollPosition = tutorialPreviousScroll;
         }
 
         private Rectangle TutorialBounds(Control target)
@@ -8506,13 +8507,13 @@ namespace Offhand.Companion
             ShowDashboardPage(showAdvanced ? DashboardPage.Advanced : DashboardPage.Setup);
         }
 
-        private void ShowDashboardPage(DashboardPage page)
+        private void ShowDashboardPage(DashboardPage page, bool resizeWindow = true)
         {
             if (dashboardScroll == null) return;
             dashboardScroll.SuspendLayout();
             dashboardStack.SuspendLayout();
             try {
-                ResizeForMultiboxPage(page);
+                if (resizeWindow) ResizeForMultiboxPage(page);
                 dashboardPage = page;
                 bool multibox = page == DashboardPage.Multibox;
                 foreach (var control in spanControls) control.Visible = !multibox;
@@ -8532,7 +8533,7 @@ namespace Offhand.Companion
                 dashboardScroll.ResumeLayout(true);
             }
             LayoutDashboardCards();
-            QueueDashboardFit();
+            if (resizeWindow) QueueDashboardFit();
         }
 
         private void UpdateDashboardNavigation()

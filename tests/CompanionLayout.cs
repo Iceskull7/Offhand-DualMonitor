@@ -582,9 +582,14 @@ namespace Offhand.Companion
             LayoutAll(form);
             var bounds=form.Bounds;
             var viewport=form.Controls.OfType<Panel>().Single(panel=>panel.AutoScroll);
-            viewport.AutoScrollPosition = new Point(0, 32);
+            var previousFocus=One<Button>(form, button=>button.AccessibleName=="Companion Help and Setup Guide");
+            if (!previousFocus.Focus()) throw new Exception("The tutorial fixture could not focus Help.");
+            // Scrolling with the mouse can leave a focused control above the viewport.
+            int pastHelp=BoundsInside(previousFocus,viewport).Bottom-viewport.AutoScrollPosition.Y+1;
+            viewport.AutoScrollPosition = new Point(0,pastHelp);
             var savedScroll=viewport.AutoScrollPosition;
-            if (savedScroll.Y >= 0) throw new Exception("The tutorial fixture must start with a scrolled dashboard.");
+            if (savedScroll.Y >= 0 || BoundsInside(previousFocus,viewport).Top >= 0)
+                throw new Exception("The tutorial fixture must start with the focused Help button scrolled out of view.");
             var content=new System.Text.StringBuilder();
             form.StartDashboardTutorial();
             for(int step=0;step<4;step++) {
@@ -623,9 +628,14 @@ namespace Offhand.Companion
                 if(!content.ToString().Contains(text)) throw new Exception("Tutorial omitted a required action: "+text);
             form.MoveDashboardTutorial(-1);
             form.EndDashboardTutorial(false);
+            var changedSettings=before.Keys.Union(settings.Keys).Where(key=>
+                !before.ContainsKey(key)||!settings.ContainsKey(key)||before[key]!=settings[key]).ToArray();
             if(!viewport.Enabled||viewport.AutoScrollPosition!=savedScroll||form.Bounds!=bounds||
-                settings.Count!=before.Count||before.Any(pair=>!settings.ContainsKey(pair.Key)||settings[pair.Key]!=pair.Value))
-                throw new Exception("Tutorial cancel failed to restore the prior dashboard state.");
+                form.ActiveControl!=previousFocus||changedSettings.Length!=0)
+                throw new Exception(string.Format("Tutorial cancel failed at {0}x: viewport enabled={1}, scroll={2} (expected {3}), " +
+                    "bounds={4} (expected {5}), focus={6} (expected {7}), changed settings=[{8}].", factor,viewport.Enabled,
+                    viewport.AutoScrollPosition,savedScroll,form.Bounds,bounds,form.ActiveControl==null?"<none>":form.ActiveControl.Text,
+                    previousFocus.Text,string.Join(", ",changedSettings)));
             form.StartDashboardTutorial();
             form.EndDashboardTutorial(true);
             if(CompanionForm.TutorialNeeded(settings)) throw new Exception("Skipping/finishing must suppress the next automatic tour.");
