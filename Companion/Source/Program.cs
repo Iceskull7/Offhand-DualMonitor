@@ -5161,6 +5161,13 @@ namespace Offhand.Companion
 
         internal static bool TrySetFullscreen(IntPtr window, bool fullscreen, out string failure)
         {
+            int? hresult;
+            return TrySetFullscreen(window, fullscreen, out failure, out hresult);
+        }
+
+        internal static bool TrySetFullscreen(IntPtr window, bool fullscreen, out string failure, out int? hresult)
+        {
+            hresult = null;
             failure = null;
             uint owner;
             if (window == IntPtr.Zero || NativeMethods.GetWindowThreadProcessId(window, out owner) == 0)
@@ -5183,6 +5190,7 @@ namespace Offhand.Companion
                 // Unsupported shells (including some Wine environments) must
                 // retain the existing span/Restore behavior without a modal.
                 failure = ex.Message;
+                hresult = ex.HResult;
                 return false;
             }
             finally

@@ -12,7 +12,11 @@ Run `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell and compare the re
 
 A manually assigned name belongs to that running WoW window. You can restart the Companion while the game stays open. If you switch characters in a window whose title stays the same, update its name in **Character names**. A newly launched WoW client needs its own assignment.
 
+For an Offhand client spanning two screens and another client on a third screen, assign only the separate client to a Multibox slot on that third screen. Select **Use full monitor (cover taskbar)** and **Remove Title Bars**, then **Apply layout**. A single borderless window uses the third screen's entire pixel area, including the strip Windows normally reserves for the taskbar. Clear **Use full monitor (cover taskbar)** and reapply to leave that strip free. WoW's UI scale and addon scale still determine the size of the quest tracker.
+
 When switching from WoWBoxer, close it first, then enable hover in the Companion and match WoWBoxer's **Bring window to front when activated** setting. Depending on its exit preferences, WoWBoxer can turn off Windows hover activation or restore earlier values when it closes.
+
+Windows keeps hover activation, its delay and the bring-to-front setting after **Exit Companion**. Use **Restore original hover settings** before exiting to return to the Windows preferences saved before your first change. The title-bar **X** sends the Companion to the notification area. To stop the process, choose **Exit Companion** in the dashboard or **Exit** from the tray icon.
 
 If clicks miss visible WoW buttons with **Remove Title Bars** on, apply the layout again after updating the Companion. The borderless layout now uses WoWBoxer's popup window style and briefly widens the window by one pixel, then returns it to its assigned size so WoW can refresh its mouse bounds.
 

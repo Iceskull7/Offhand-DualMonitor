@@ -1183,6 +1183,62 @@ namespace Offhand.Companion
             Console.WriteLine("PASS: character name picker, typed names, installation suggestions and reset to window title.");
         }
 
+        private static void CheckMonitorCoverage(CompanionForm form, Control planner, MultiboxMonitorMap map,
+            List<MonitorSelection.Display> displays, Func<int, ComboBox> monitor)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            const string caption = "Use full monitor (cover taskbar)";
+            var full = One<CheckBox>(planner, box => box.Text == caption);
+            var titles = One<CheckBox>(planner, box => box.Text == "Remove Title Bars");
+            if (!full.Checked || titles.Checked)
+                throw new Exception("Fresh preferences must cover the full monitor and preserve title bars.");
+
+            var plan = typeof(CompanionForm).GetMethod("PlannedRectangles", flags);
+            var items = typeof(MultiboxMonitorMap).GetField("items", flags);
+            Action<int, Rectangle> expectSlot = (number, expected) => {
+                var rectangles = (List<MultiboxMonitorMap.Slot>)plan.Invoke(form, null);
+                var projected = (List<MultiboxMonitorMap.MapItem>)items.GetValue(map);
+                Rectangle placement = rectangles.Single(slot => slot.Number == number).Bounds;
+                Rectangle preview = projected.Single(item => item.Slot != null && item.Slot.Number == number).Slot.Bounds;
+                if (placement != expected || preview != expected)
+                    throw new Exception("Slot " + number + " coverage: expected " + expected + ", placement " + placement + ", preview " + preview);
+            };
+            for (int i = 0; i < displays.Count; i++) expectSlot(i + 1, displays[i].Bounds);
+            One<Button>(planner, button => button.AccessibleName == "Select slot 1").PerformClick();
+            var size = One<Label>(planner, label => label.AccessibleName == "Selected slot size");
+            if (!size.Text.Contains("1920 × 1080") || !size.Text.Contains("outer window"))
+                throw new Exception("Full-monitor framed size is incorrect: " + size.Text);
+            titles.AccessibilityObject.DoDefaultAction();
+            if (!full.Checked || !size.Text.Contains("1920 × 1080") || !size.Text.Contains("borderless game area"))
+                throw new Exception("Full-monitor borderless size is incorrect: " + size.Text);
+            titles.AccessibilityObject.DoDefaultAction();
+            full.AccessibilityObject.DoDefaultAction();
+            if (full.Checked || titles.Checked || !size.Text.Contains("1920 × 1040"))
+                throw new Exception("Opting out must keep the frame and report the taskbar-reserved size: " + size.Text);
+            for (int i = 0; i < displays.Count; i++) expectSlot(i + 1, displays[i].WorkArea);
+
+            using (var reopened = new CompanionForm())
+                if (One<CheckBox>(reopened, box => box.Text == caption).Checked)
+                    throw new Exception("Opting out of full-monitor placement must survive reopening the Companion.");
+
+            // Put two clients on the left monitor. The layout must divide the chosen area,
+            // including its negative origin, instead of giving each slot the entire display.
+            monitor(1).SelectedIndex = 2;
+            foreach (bool cover in new[] { false, true }) {
+                if (cover) full.AccessibilityObject.DoDefaultAction();
+                var area = cover ? displays[1].Bounds : displays[1].WorkArea;
+                var cells = MultiboxWindows.Slots(area, 2, MultiboxLayout.Grid);
+                expectSlot(1, cells[0]);
+                expectSlot(2, cells[1]);
+            }
+            monitor(1).SelectedIndex = 1;
+            expectSlot(1, displays[0].Bounds);
+            using (var reopened = new CompanionForm())
+                if (!One<CheckBox>(reopened, box => box.Text == caption).Checked)
+                    throw new Exception("Re-enabling full-monitor placement must survive reopening the Companion.");
+            Console.WriteLine("PASS: persisted full-monitor/work-area choices, independent title bars, and matching map and placement rectangles.");
+        }
+
         private static void CheckMultiboxPage()
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1228,6 +1284,8 @@ namespace Offhand.Companion
                     PlannerDisplay(1, "Center", 0, 1920), PlannerDisplay(2, "Left", -1920, 1920),
                     PlannerDisplay(3, "Right", 1920, 1920)
                 };
+                // A left-docked taskbar reserves space at the monitor's negative X origin.
+                displays[1].WorkArea = new Rectangle(-1872, 0, 1872, 1080);
                 var selection = (WoWClientSelection)type.GetField("clientSelection", flags).GetValue(form);
                 var names = new Dictionary<string, string>();
                 var refreshPicker = type.GetMethod("RefreshClientPicker", flags);
@@ -1263,6 +1321,7 @@ namespace Offhand.Companion
                     if (client(i).SelectedIndex != i || monitor(i).SelectedIndex != i)
                         throw new Exception("Window polling lost slot " + i + " in the three-monitor plan.");
 
+                CheckMonitorCoverage(form, planner, map, displays, monitor);
                 var scene = (List<MultiboxMonitorMap.MapItem>)typeof(MultiboxMonitorMap).GetField("items", flags).GetValue(map);
                 for (int i = 1; i <= 3; i++)
                     if (!scene.Any(item => item.Slot != null && item.Slot.Number == i &&

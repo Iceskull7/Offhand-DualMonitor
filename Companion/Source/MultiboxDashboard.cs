@@ -33,8 +33,8 @@ namespace Offhand.Companion
         private readonly List<PlannerPresetButton> presetButtons = new List<PlannerPresetButton>();
         private TableLayoutPanel squadRows;
         private MultiboxMonitorMap monitorMap;
-        private CheckBox multiboxTitles, multiboxHover;
-        private Label multiboxResult, plannerDelayText;
+        private CheckBox multiboxTitles, multiboxHover, multiboxFullMonitor;
+        private Label multiboxResult, plannerDelayText, plannerSlotSize;
         private string plannerLastAction;
         private TrackBar plannerDelay;
         private CheckBox hoverBringToFront;
@@ -44,6 +44,7 @@ namespace Offhand.Companion
         private bool readingHover, hoverDelayPending;
         private string hoverReadError;
         private const string OriginalHoverKey = "MultiboxOriginalHover";
+        private const string FullMonitorKey = "MultiboxUseFullMonitor";
         private Button multiboxApply, multiboxRestore;
 
         private void ResizeForMultiboxPage(DashboardPage page)
@@ -179,6 +180,23 @@ namespace Offhand.Companion
             };
             PlannerAdd(screens, monitorMap);
             PlannerAdd(screens, PlannerLabel("Select a numbered slot, then click a monitor heading to move it.", false));
+            string savedFullMonitor;
+            appSettings.TryGetValue(FullMonitorKey, out savedFullMonitor);
+            multiboxFullMonitor = new CheckBox { Text = "Use full monitor (cover taskbar)", AutoSize = true,
+                Checked = !string.Equals(savedFullMonitor, bool.FalseString, StringComparison.OrdinalIgnoreCase),
+                ForeColor = PlannerText, Margin = new Padding(0, 7, 0, 2) };
+            multiboxFullMonitor.AccessibleDescription = "Clear to reserve the taskbar area on each monitor.";
+            multiboxFullMonitor.CheckedChanged += (sender, args) => {
+                appSettings[FullMonitorKey] = multiboxFullMonitor.Checked.ToString();
+                SaveConfig();
+                UpdatePlannerView();
+            };
+            PlannerAdd(screens, multiboxFullMonitor);
+            PlannerAdd(screens, PlannerLabel("A single borderless window can cover the taskbar. Framed and tiled windows use the selected area.", false));
+            plannerSlotSize = PlannerLabel("", false);
+            plannerSlotSize.AccessibleName = "Selected slot size";
+            plannerSlotSize.ForeColor = PlannerText;
+            PlannerAdd(screens, plannerSlotSize);
 
             var squad = PlannerCard("Your squad");
             squadRows = PlannerTable();
@@ -192,6 +210,7 @@ namespace Offhand.Companion
             PlannerAdd(squad, names);
             AddHoverControls(squad);
             multiboxTitles = new CheckBox { Text = "Remove Title Bars", AutoSize = true, ForeColor = PlannerText, Margin = new Padding(0, 3, 0, 8) };
+            multiboxTitles.CheckedChanged += (sender, args) => UpdatePlannerView();
             PlannerAdd(squad, multiboxTitles);
             multiboxApply = CreateButton("Apply layout", 0, 0, 125, 34, cBtnPrimaryBg, PlannerGold, PlannerGold);
             multiboxRestore = CreateButton("Restore windows", 0, 0, 125, 34, PlannerField, PlannerText, PlannerLine);
@@ -576,7 +595,7 @@ namespace Offhand.Companion
             for (int i = 0; i < plannerDisplays.Count; ++i) {
                 var assigned = plannerSlots.FindAll(slot => slot.Monitor == plannerDisplays[i]);
                 if (assigned.Count == 0) continue;
-                Rectangle area = plannerDisplays[i].WorkArea;
+                Rectangle area = multiboxFullMonitor.Checked ? plannerDisplays[i].Bounds : plannerDisplays[i].WorkArea;
                 if (area.Width < assigned.Count || area.Height < assigned.Count) continue;
                 var bounds = MultiboxWindows.Slots(area, assigned.Count, plannerLayout);
                 for (int n = 0; n < assigned.Count; n++) {
@@ -607,7 +626,12 @@ namespace Offhand.Companion
                 var row = plannerSlots[i];
                 row.Badge.FlatAppearance.BorderColor = i == plannerSelected ? MultiboxMonitorMap.SlotColor(i + 1) : PlannerLine;
             }
-            monitorMap.SetScene(plannerDisplays, PlannedRectangles(), plannerSelected + 1, -1);
+            var rectangles = PlannedRectangles();
+            var selected = rectangles.Find(rect => rect.Number == plannerSelected + 1);
+            plannerSlotSize.Text = selected == null ? "" : string.Format("Slot {0} · {1} × {2} px ({3})",
+                selected.Number, selected.Bounds.Width, selected.Bounds.Height,
+                multiboxTitles.Checked ? "borderless game area" : "outer window");
+            monitorMap.SetScene(plannerDisplays, rectangles, plannerSelected + 1, -1);
             var active = plannerSlots.FindAll(slot => slot.Client != null);
             string reason = remoteState != RemoteDesktop.State.Local ? "Window placement requires a local Windows session."
                 : active.Count == 0 ? "Assign a running client to a slot to apply this plan."
@@ -628,6 +652,8 @@ namespace Offhand.Companion
             var displays = plannerDisplays;
             var rectangles = PlannedRectangles();
             int placed = 0;
+            var warnings = new List<string>();
+            string result;
             try {
                 if (bound.Count == 0) return;
                 if (RemoteDesktop.Read() != RemoteDesktop.State.Local)
@@ -644,12 +670,16 @@ namespace Offhand.Companion
                 }
                 for (int i = 0; i < bound.Count; i++) {
                     var rect = rectangles.Find(r => r.Number == plannerSlots.IndexOf(bound[i]) + 1);
-                    multiboxWindows.Apply(clients[i], rect.Bounds, multiboxTitles.Checked);
+                    Rectangle? fullscreenDisplay = multiboxFullMonitor.Checked ? displays[rect.MonitorIndex].Bounds : (Rectangle?)null;
+                    string warning = multiboxWindows.Apply(clients[i], rect.Bounds, multiboxTitles.Checked, fullscreenDisplay);
+                    if (!string.IsNullOrEmpty(warning) && !warnings.Contains(warning)) warnings.Add(warning);
                     placed++;
                 }
-                SetMultiboxResult("Arranged " + placed + (placed == 1 ? " window." : " windows."));
+                result = "Arranged " + placed + (placed == 1 ? " window." : " windows.");
             }
-            catch (Exception ex) { SetMultiboxResult("Layout stopped after " + placed + " window(s): " + ex.Message); }
+            catch (Exception ex) { result = "Layout stopped after " + placed + " window(s): " + ex.Message; }
+            if (warnings.Count > 0) result += Environment.NewLine + string.Join(Environment.NewLine, warnings);
+            SetMultiboxResult(result);
             UpdatePlannerView();
         }
     }

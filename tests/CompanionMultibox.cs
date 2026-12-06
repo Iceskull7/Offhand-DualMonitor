@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -44,6 +45,48 @@ namespace Offhand.Companion
             catch (ArgumentNullException) { rejected = true; }
             Check(rejected, "Placement requires a target before a Windows call.");
             Console.WriteLine("PASS: 39 monitor layouts, negative coordinates, pixel remainders, undersized layout and missing target.");
+        }
+
+        private static void FullMonitorChecks()
+        {
+            var displays = new[] {
+                new MonitorSelection.Display { Bounds = new Rectangle(0, 0, 1920, 1080), WorkArea = new Rectangle(0, 0, 1920, 1032) },
+                new MonitorSelection.Display { Bounds = new Rectangle(-1200, -180, 1200, 1920), WorkArea = new Rectangle(-1144, -180, 1144, 1920) }
+            };
+            foreach (var display in displays)
+            {
+                foreach (MultiboxLayout layout in Enum.GetValues(typeof(MultiboxLayout)))
+                {
+                    var full = MultiboxWindows.Slots(display.Bounds, 1, layout)[0];
+                    Check(full == display.Bounds && MultiboxWindows.ShouldMarkFullscreen(full, true, display.Bounds),
+                        "One borderless slot with full-monitor mode must cover its monitor, including the reserved strip.");
+                    Check(!MultiboxWindows.ShouldMarkFullscreen(full, false, display.Bounds),
+                        "A framed full-monitor window was announced as a borderless presentation.");
+                    Check(!MultiboxWindows.ShouldMarkFullscreen(full, true, null),
+                        "Notifications must remain disabled even when an auto-hidden taskbar makes both rectangles equal.");
+                    var work = MultiboxWindows.Slots(display.WorkArea, 1, layout)[0];
+                    Check(display.Bounds.Contains(work) && !MultiboxWindows.ShouldMarkFullscreen(work, true, display.Bounds),
+                        "The work-area rectangle doesn't cover the monitor's reserved strip.");
+
+                    var splits = MultiboxWindows.Slots(display.Bounds, 3, layout);
+                    var union = splits[0];
+                    long area = 0;
+                    foreach (var part in splits)
+                    {
+                        union = Rectangle.Union(union, part);
+                        area += (long)part.Width * part.Height;
+                        Check(!MultiboxWindows.ShouldMarkFullscreen(part, true, display.Bounds),
+                            "A tile covering only part of a monitor must not mark the entire display fullscreen.");
+                    }
+                    Check(union == display.Bounds && area == (long)display.Bounds.Width * display.Bounds.Height,
+                        "Three slots must collectively use the taskbar strip in full-monitor mode.");
+                }
+            }
+            var displaced = displays[0].Bounds;
+            displaced.Offset(-displaced.Width, 0);
+            Check(!MultiboxWindows.ShouldMarkFullscreen(displaced, true, displays[0].Bounds),
+                "A same-sized rectangle at another monitor's origin cannot qualify.");
+            Console.WriteLine("PASS: full monitor and reserved work areas, left and bottom taskbars, framed and borderless slots, multi-tile coverage and opt-in fullscreen policy.");
         }
 
         private static WoWClientWindow WindowFor(Process process)
@@ -190,6 +233,138 @@ namespace Offhand.Companion
             }
         }
 
+        private static Rectangle ClientArea(IntPtr window)
+        {
+            NativeMethods.RECT rect;
+            var origin = new Point();
+            Check(NativeMethods.GetClientRect(window, out rect) && NativeMethods.ClientToScreen(window, ref origin),
+                "Read synthetic client-area origin and size.");
+            return new Rectangle(origin.X, origin.Y, rect.Width, rect.Height);
+        }
+
+        private static void NativeFullMonitorChecks(WoWClientWindow[] clients)
+        {
+            var first = clients[0];
+            var second = clients[1];
+            var firstOriginal = Bounds(first.Handle);
+            var firstClientOriginal = ClientArea(first.Handle);
+            var secondOriginal = Bounds(second.Handle);
+            var secondClientOriginal = ClientArea(second.Handle);
+            var display = Screen.PrimaryScreen;
+            Rectangle monitor = display.Bounds;
+            var half = MultiboxWindows.Slots(display.WorkingArea, 2, MultiboxLayout.Columns)[0];
+            var marked = new HashSet<IntPtr>();
+            int changes = 0;
+            bool refuseNextMark = false;
+            var windows = new MultiboxWindows(delegate(IntPtr window, bool enabled)
+            {
+                Check(window == first.Handle || window == second.Handle, "A foreign window was sent to the taskbar presenter.");
+                ++changes;
+                if (enabled)
+                {
+                    marked.Add(window);
+                    if (refuseNextMark)
+                    {
+                        refuseNextMark = false;
+                        throw new InvalidOperationException("Synthetic failure after a fullscreen mark.");
+                    }
+                }
+                else marked.Remove(window);
+            });
+
+            try
+            {
+                windows.Apply(first, monitor, true);
+                Check(Bounds(first.Handle) == monitor && ClientArea(first.Handle) == monitor && changes == 0,
+                    "Legacy placement must keep shell state untouched, even at monitor size.");
+                windows.Apply(first, monitor, true, monitor);
+                Check(marked.SetEquals(new[] { first.Handle }), "Changing only fullscreen intent failed to mark the window.");
+                int markedCalls = changes;
+                windows.Apply(first, monitor, true, monitor);
+                Check(changes == markedCalls, "Reapplying the same presentation sent another shell notification.");
+                windows.Apply(first, monitor, true);
+                Check(marked.Count == 0 && Bounds(first.Handle) == monitor && ClientArea(first.Handle) == monitor,
+                    "Disabling fullscreen intent must clear the mark even when the layout rectangle stays identical.");
+                windows.Apply(first, monitor, true, monitor);
+                windows.Apply(second, monitor, true, monitor);
+                Check(marked.Contains(second.Handle), "The second test client could not be marked.");
+                windows.Apply(first, half, true, monitor);
+                Check(marked.SetEquals(new[] { second.Handle }) && ClientArea(first.Handle) == half,
+                    "Changing a fullscreen client into a split slot must clear only its own mark.");
+                windows.Apply(first, monitor, false, monitor);
+                Check(!marked.Contains(first.Handle) && Frame(first.Handle) != 0 && Bounds(first.Handle) == monitor
+                    && ClientArea(first.Handle) != monitor, "A framed window must use full outer bounds, without a shell mark.");
+
+                var framedArea = ClientArea(first.Handle);
+                refuseNextMark = true;
+                bool failed = false;
+                try { windows.Apply(first, monitor, true, monitor); }
+                catch (Exception) { failed = true; }
+                Check(failed && !refuseNextMark && marked.SetEquals(new[] { second.Handle }) && Bounds(first.Handle) == monitor
+                    && ClientArea(first.Handle) == framedArea && Frame(first.Handle) != 0,
+                    "A failed reapply must compensate the shell mark and return to the last framed placement.");
+                windows.Restore(first);
+                Check(!windows.HasChanges(first) && marked.SetEquals(new[] { second.Handle })
+                    && Bounds(first.Handle) == firstOriginal && ClientArea(first.Handle) == firstClientOriginal,
+                    "Restoring one client lost its original window or changed another client's presentation.");
+                windows.RestoreAll();
+                Check(marked.Count == 0 && !windows.HasChanges(second) && Bounds(second.Handle) == secondOriginal
+                    && ClientArea(second.Handle) == secondClientOriginal, "Restore All must clear marks and restore the second client exactly.");
+            }
+            finally { windows.RestoreAll(); }
+            Console.WriteLine("PASS: native full-monitor bounds, client area, frame transitions, shell mark lifetime, rollback and two-window restoration.");
+        }
+
+        private sealed class PassiveWindow : Form
+        {
+            protected override bool ShowWithoutActivation { get { return true; } }
+        }
+
+        private static void NativeBorderlessShellCheck(Process child)
+        {
+            var client = WindowFor(child);
+            var original = Bounds(client.Handle);
+            Check(Frame(client.Handle) == 0 && ClientArea(client.Handle) == original,
+                "The shell integration fixture must already be borderless.");
+            var screen = Screen.PrimaryScreen;
+            var monitor = screen.Bounds;
+            var foreground = NativeMethods.GetForegroundWindow();
+            Check(foreground != client.Handle, "The passive fullscreen fixture must start without activating.");
+            var windows = new MultiboxWindows();
+            try
+            {
+                string warning = windows.Apply(client, monitor, false, monitor);
+                Check(string.IsNullOrEmpty(warning), "Expected a working Windows Shell presenter on this runner: " + warning);
+                Check(Bounds(client.Handle) == monitor && ClientArea(client.Handle) == monitor
+                    && NativeMethods.GetForegroundWindow() == foreground, "Real fullscreen presentation changed focus or missed the monitor edges.");
+                windows.Apply(client, screen.WorkingArea, false);
+                Check(Bounds(client.Handle) == screen.WorkingArea && ClientArea(client.Handle) == screen.WorkingArea
+                    && NativeMethods.GetForegroundWindow() == foreground, "Real work-area presentation changed focus or missed the work-area bounds.");
+            }
+            finally { windows.RestoreAll(); }
+            Check(Frame(client.Handle) == 0 && Bounds(client.Handle) == original && ClientArea(client.Handle) == original,
+                "Restoration must keep the original borderless frame and client rectangle.");
+
+            int marks = 0;
+            var unavailable = new MultiboxWindows(delegate(IntPtr window, bool enabled)
+            {
+                Check(window == client.Handle && enabled, "An unsupported presenter must not be sent an unmark.");
+                marks++;
+                throw new COMException("Synthetic unsupported fullscreen API", unchecked((int)0x80004001)); // E_NOTIMPL
+            });
+            try
+            {
+                string warning = unavailable.Apply(client, monitor, false, monitor);
+                Check(!string.IsNullOrEmpty(warning) && marks == 1 && unavailable.HasChanges(client)
+                    && ClientArea(client.Handle) == monitor && Bounds(client.Handle) == monitor,
+                    "Unavailable shell presentation should keep the exact placement and report the limitation.");
+            }
+            finally { unavailable.Restore(client); }
+            Check(marks == 1 && !unavailable.HasChanges(client) && ClientArea(client.Handle) == original
+                && Bounds(client.Handle) == original, "Unsupported shell presentation lost the original placement.");
+            Console.WriteLine("PASS: real shell presenter, foreground preservation, full monitor and work area, originally borderless restore and unsupported-shell fallback.");
+        }
+
         private static void NativeChecks()
         {
             string exe = Assembly.GetExecutingAssembly().Location;
@@ -230,6 +405,11 @@ namespace Offhand.Companion
                 for (int i = 0; i < clients.Length; ++i)
                     Check(Frame(clients[i].Handle) == frames[i] && Bounds(clients[i].Handle) == original[i]
                         && !windows.HasChanges(clients[i]), "Restoration failed after reapplying a layout.");
+                NativeFullMonitorChecks(clients);
+                var borderlessChild = Process.Start(new ProcessStartInfo(exe, "--borderless-window")
+                    { UseShellExecute = false, CreateNoWindow = true });
+                children.Add(borderlessChild);
+                NativeBorderlessShellCheck(borderlessChild);
                 CheckNativeHover();
             }
             finally
@@ -279,13 +459,19 @@ namespace Offhand.Companion
         [STAThread]
         public static void Main(string[] args)
         {
-            if (args.Length == 1 && args[0] == "--window")
+            if (args.Length == 1 && (args[0] == "--window" || args[0] == "--borderless-window"))
             {
-                using (var form = new Form { Text = "Offhand multibox test", Size = new Size(420, 290) })
+                using (Form form = args[0] == "--borderless-window" ? new PassiveWindow() : new Form())
+                {
+                    form.Text = "Offhand multibox test";
+                    form.Size = new Size(420, 290);
+                    if (args[0] == "--borderless-window") form.FormBorderStyle = FormBorderStyle.None;
                     Application.Run(form);
+                }
                 return;
             }
             LayoutChecks();
+            FullMonitorChecks();
             MapChecks();
             HoverChecks();
             FocusChecks();

@@ -100,10 +100,87 @@ namespace Offhand.Companion
             internal int Frame, Edges;
             internal Size ClientSize;
             internal bool FrameChanged;
+            // Null means the Shell call failed and its effect needs to be reconciled.
+            internal bool? ShellFullscreen = false;
         }
 
         // HWNDs can be reused. Each lookup also checks PID and process creation time.
         private readonly Dictionary<IntPtr, Snapshot> originals = new Dictionary<IntPtr, Snapshot>();
+
+        private readonly Action<IntPtr, bool> markFullscreen;
+
+        internal MultiboxWindows() : this(MarkShellFullscreen) { }
+
+        internal MultiboxWindows(Action<IntPtr, bool> markFullscreen)
+        {
+            if (markFullscreen == null) throw new ArgumentNullException("markFullscreen");
+            this.markFullscreen = markFullscreen;
+        }
+
+        private static void MarkShellFullscreen(IntPtr window, bool fullscreen)
+        {
+            string failure;
+            int? hresult;
+            if (!TaskbarPresentation.TrySetFullscreen(window, fullscreen, out failure, out hresult))
+                throw new COMException("Windows could not update fullscreen taskbar presentation: " + failure,
+                    hresult ?? unchecked((int)0x80004005)); // E_FAIL for a vanished HWND
+        }
+
+        private static bool UnsupportedTaskbar(int hresult)
+        {
+            return hresult == unchecked((int)0x80040154)   // REGDB_E_CLASSNOTREG
+                || hresult == unchecked((int)0x80040111)   // CLASS_E_CLASSNOTAVAILABLE
+                || hresult == unchecked((int)0x80004002)   // E_NOINTERFACE
+                || hresult == unchecked((int)0x80004001);  // E_NOTIMPL
+        }
+
+        internal static bool ShouldMarkFullscreen(Rectangle slot, bool borderless, Rectangle? fullscreenDisplayBounds)
+        {
+            return borderless && slot.Width > 0 && slot.Height > 0 && fullscreenDisplayBounds == slot;
+        }
+
+        private string SetShellFullscreen(Snapshot owner, bool fullscreen, bool allowUnsupported = false)
+        {
+            if (owner.ShellFullscreen == fullscreen) return null;
+            using (var process = CompanionForm.OpenLiveClient(owner.Client))
+            {
+                if (process == null)
+                {
+                    uint pid;
+                    if (fullscreen || (NativeMethods.GetWindowThreadProcessId(owner.Client.Handle, out pid) != 0 &&
+                        pid == owner.Client.Pid && OriginalProcessExists(owner.Client)))
+                        throw new InvalidOperationException("The arranged WoW window could not be verified for taskbar presentation.");
+                    // Explorer drops its registration when a window is destroyed. Never
+                    // clear the Shell state on a new owner of a recycled handle.
+                    owner.ShellFullscreen = false;
+                    return null;
+                }
+                bool noPriorMark = owner.ShellFullscreen == false;
+                owner.ShellFullscreen = null;
+                try { markFullscreen(owner.Client.Handle, fullscreen); }
+                catch (COMException error)
+                {
+                    if (!allowUnsupported || !fullscreen || !noPriorMark || !UnsupportedTaskbar(error.ErrorCode)) throw;
+                    // The shell cannot implement this mark. Geometry remains valid and
+                    // there is no registration for this window to undo.
+                    owner.ShellFullscreen = false;
+                    return "This Windows shell does not support fullscreen taskbar presentation. The taskbar may remain visible.";
+                }
+                owner.ShellFullscreen = fullscreen;
+                return null;
+            }
+        }
+
+        private static bool OriginalProcessExists(WoWClientWindow client)
+        {
+            try
+            {
+                using (var process = Process.GetProcessById(client.Pid))
+                    return !process.HasExited && process.StartTime.ToUniversalTime().Ticks == client.StartedUtcTicks;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+        }
 
         internal static Rectangle[] Slots(Rectangle area, int count, MultiboxLayout layout)
         {
@@ -214,7 +291,8 @@ namespace Offhand.Companion
             return client != null && originals.TryGetValue(client.Handle, out snapshot) && snapshot.Client.SameWindow(client);
         }
 
-        internal void Apply(WoWClientWindow client, Rectangle bounds, bool removeTitleBars)
+        internal string Apply(WoWClientWindow client, Rectangle bounds, bool removeTitleBars,
+            Rectangle? fullscreenDisplayBounds = null)
         {
             if (client == null) throw new ArgumentNullException("client");
             if (bounds.Width < 1 || bounds.Height < 1)
@@ -231,51 +309,21 @@ namespace Offhand.Companion
                 bool wasManaged = HasChanges(client);
                 var original = wasManaged ? originals[window] : before;
                 bool frameWasChanged = original.FrameChanged;
+                bool previousFullscreen = original.ShellFullscreen == true;
                 originals[window] = original;
 
                 try
                 {
-                    bool normalized = NativeMethods.IsIconic(window) || NativeMethods.IsZoomed(window);
-                    if (normalized)
-                    {
-                        var normal = before.Placement;
-                        normal.flags = 0;
-                        normal.showCmd = 4; // SW_SHOWNOACTIVATE
-                        if (!NativeMethods.SetWindowPlacement(window, ref normal))
-                            throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows could not restore the window for tiling.");
-                    }
-                    var framed = original.FrameChanged ? original : before;
-                    int frame = removeTitleBars ? PopupFrame : framed.Frame;
-                    int edges = removeTitleBars ? 0 : framed.Edges;
-                    bool styleChanged = frame != before.Frame || edges != before.Edges;
-                    if (!normalized && !styleChanged && (!removeTitleBars || wasManaged) &&
-                        AtBounds(window, bounds, removeTitleBars)) return;
-                    if (styleChanged) {
-                        if (!CompanionForm.IsLiveClient(process, client))
-                            throw new InvalidOperationException("The selected WoW window changed before applying its frame.");
-                        original.FrameChanged = true;
-                        SetFrame(window, frame, edges);
-                    }
-
-                    Place(client, process, bounds, FrameFlags);
-                    if (removeTitleBars) {
-                        // Popup chrome makes the game area equal to the slot. Follow WoWBoxer's
-                        // resize sequence so the game observes a real client-size transition and
-                        // can refresh its mouse bounds even when the original outer size matched.
-                        var intermediate = new Rectangle(bounds.X, bounds.Y, checked(bounds.Width + 1), bounds.Height);
-                        Place(client, process, intermediate, PlaceFlags);
-                        Place(client, process, bounds, FrameFlags);
-                    }
-                    if (!AtBounds(window, bounds, removeTitleBars) ||
-                        (ReadStyle(window, NativeMethods.GWL_STYLE) & FrameMask) != frame ||
-                        (ReadStyle(window, GwlExStyle) & EdgeMask) != edges)
-                        throw new InvalidOperationException("WoW did not accept the requested window frame, position or game area.");
+                    int frame = ApplyGeometry(client, process, bounds, removeTitleBars, before, original, wasManaged);
+                    bool borderless = (frame & (NativeMethods.WS_CAPTION | NativeMethods.WS_THICKFRAME)) == 0;
+                    bool fullscreen = ShouldMarkFullscreen(bounds, borderless, fullscreenDisplayBounds) && AtBounds(window, bounds, true);
+                    return SetShellFullscreen(original, fullscreen, true);
                 }
                 catch (Exception failure)
                 {
                     try
                     {
-                        RestoreSnapshot(before, true);
+                        RestoreState(before, true, original, previousFullscreen);
                         original.FrameChanged = frameWasChanged;
                         if (!wasManaged) originals.Remove(window);
                     }
@@ -286,6 +334,64 @@ namespace Offhand.Companion
                     throw;
                 }
             }
+        }
+
+        private static int ApplyGeometry(WoWClientWindow client, Process process, Rectangle bounds,
+            bool removeTitleBars, Snapshot before, Snapshot original, bool wasManaged)
+        {
+            IntPtr window = client.Handle;
+            bool normalized = NativeMethods.IsIconic(window) || NativeMethods.IsZoomed(window);
+            if (normalized)
+            {
+                var normal = before.Placement;
+                normal.flags = 0;
+                normal.showCmd = 4; // SW_SHOWNOACTIVATE
+                if (!NativeMethods.SetWindowPlacement(window, ref normal))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows could not restore the window for tiling.");
+            }
+            var framed = original.FrameChanged ? original : before;
+            int frame = removeTitleBars ? PopupFrame : framed.Frame;
+            int edges = removeTitleBars ? 0 : framed.Edges;
+            bool styleChanged = frame != before.Frame || edges != before.Edges;
+            if (!normalized && !styleChanged && (!removeTitleBars || wasManaged) &&
+                AtBounds(window, bounds, removeTitleBars)) return frame;
+            if (styleChanged) {
+                if (!CompanionForm.IsLiveClient(process, client))
+                    throw new InvalidOperationException("The selected WoW window changed before applying its frame.");
+                original.FrameChanged = true;
+                SetFrame(window, frame, edges);
+            }
+
+            Place(client, process, bounds, FrameFlags);
+            if (removeTitleBars) {
+                // Popup chrome makes the game area equal to the slot. Follow WoWBoxer's
+                // resize sequence so the game observes a real client-size transition and
+                // can refresh its mouse bounds even when the original outer size matched.
+                var intermediate = new Rectangle(bounds.X, bounds.Y, checked(bounds.Width + 1), bounds.Height);
+                Place(client, process, intermediate, PlaceFlags);
+                Place(client, process, bounds, FrameFlags);
+            }
+            if (!AtBounds(window, bounds, removeTitleBars) ||
+                (ReadStyle(window, NativeMethods.GWL_STYLE) & FrameMask) != frame ||
+                (ReadStyle(window, GwlExStyle) & EdgeMask) != edges)
+                throw new InvalidOperationException("WoW did not accept the requested window frame, position or game area.");
+            return frame;
+        }
+
+        private void RestoreState(Snapshot placement, bool restoreFrame, Snapshot owner, bool fullscreen)
+        {
+            // Attempt both parts even when WoW refuses geometry or Explorer is unavailable.
+            // Keep the original snapshot on failure so Restore can be retried.
+            Exception placementError = null;
+            try { RestoreSnapshot(placement, restoreFrame); }
+            catch (Exception error) { placementError = error; }
+            try { SetShellFullscreen(owner, fullscreen); }
+            catch (Exception error)
+            {
+                if (placementError == null) throw;
+                throw new InvalidOperationException(placementError.Message + " " + error.Message, placementError);
+            }
+            if (placementError != null) throw new InvalidOperationException(placementError.Message, placementError);
         }
 
         private static void RestoreSnapshot(Snapshot state, bool restoreFrame)
@@ -316,7 +422,7 @@ namespace Offhand.Companion
         {
             if (!HasChanges(client)) return;
             var state = originals[client.Handle];
-            RestoreSnapshot(state, state.FrameChanged);
+            RestoreState(state, state.FrameChanged, state, false);
             originals.Remove(client.Handle);
         }
 

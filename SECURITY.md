@@ -176,6 +176,10 @@ It performs the following operations:
   Companion keeps their original placements and frame styles in memory for
   restoration. Each target is checked by process ID, start time, and window
   handle before use.
+- **Use full monitor (cover taskbar)** includes the monitor's reserved taskbar
+  area in the slot layout. For a borderless client filling that monitor, the
+  Companion marks the individual game window as fullscreen with the Windows
+  Shell, using the same API as the original Offhand span.
 - **Hover to activate windows** changes the current user's Windows active
   window tracking setting when clicked. The delay slider controls how long the
   pointer must stay over a window before Windows activates it. The optional
