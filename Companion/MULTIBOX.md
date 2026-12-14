@@ -1,10 +1,21 @@
 # Offhand Multibox Companion
 
-The Windows Companion now puts Offhand and the Multibox planner on one page. This release incorporates the upstream Beta 50 changes and uses the Companion Beta 7 addon interface.
+**Version 1.2.0** adds saved squads. Each squad has its own character launch order, monitor assignments, window sizes and positions, aspect ratio, title bars, taskbar coverage and optional Offhand display pair.
 
 Download the portable ZIP and `checksums-sha256.txt` from the same release. Compare the output of `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell with the checksum. Exit the old Companion from the tray, extract the ZIP and open `Offhand.exe`. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
 
-## Arrange your clients
+## Save a squad
+
+1. Open **Multibox**, choose the client count and arrange the windows on the map. You can do this before starting WoW.
+2. Click **Save as…**. Name the squad and enter one character per launch number. Save a separate squad for each team, such as Duo, Trio and Dungeon.
+3. Select the squad and start WoW in that order. The oldest running WoW client gets slot 1, the next gets slot 2, and so on. The labels come from your list. The Companion cannot verify which character you log in to. Close unrelated WoW clients first if they would take a slot.
+4. Check the names and positions, then choose **Apply layout**. Dragging a tile moves the character with its launch number. **Save** updates this squad. **Edit…** lets you change the team name and character list. Use **Save as…** for a separate copy.
+
+The planner remembers your last selection. While a squad stays active, closing one client leaves its slot open and preserves the others. A newly started replacement fills the first gap. Switching squads or reopening the Companion matches the currently running clients from the beginning. Additional clients remain unassigned. **Manual selection** returns to the individual window pickers.
+
+If you use **Use Offhand span**, start the Offhand client first. Choose **Span Offhand** for that client and **Apply layout** for the others. Restore an active span before switching squads. The squad saves a standard two-monitor pair. Advanced and split-screen workspaces stay in Setup. Hover and exit preferences remain shared across squads.
+
+## Arrange clients manually
 
 1. Start WoW in windowed mode. Open **Multibox**, choose the total number of clients and assign each running window under **Clients & monitors**.
 2. Select your **Main monitor**. With five clients, **Center + sides** puts slot 1 in the middle and stacks two windows on each side, aligned toward the center. A display above the main screen stays free. **Main + strip** puts one large window above four smaller ones on the chosen screen. **Grid**, **Rows** and **Columns** divide each monitor according to your assignments.

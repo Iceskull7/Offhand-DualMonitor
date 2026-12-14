@@ -17,6 +17,7 @@ if($receipt.trackedChanges -or $receipt.sourceRevision -ne $sourceRevision -or
     -not $receipt.customRegionsPrototype){throw 'Unexpected native candidate provenance.'}
 $sources=@{programSha256='Program.cs';layoutDocumentSha256='LayoutDocument.cs';
     multiboxWindowsSha256='MultiboxWindows.cs';multiboxSessionSha256='MultiboxSession.cs';multiboxGeometrySha256='MultiboxGeometry.cs';multiboxSpanSha256='MultiboxSpan.cs';multiboxDashboardSha256='MultiboxDashboard.cs';multiboxMonitorMapSha256='MultiboxMonitorMap.cs';
+    multiboxLaunchOrderSha256='MultiboxLaunchOrder.cs';multiboxSquadSha256='MultiboxSquad.cs';multiboxSquadDialogSha256='MultiboxSquadDialog.cs';multiboxSquadPlannerSha256='MultiboxSquadPlanner.cs';
     characterNamesSha256='CharacterNames.cs';characterRosterSha256='CharacterRoster.cs';characterNamesDialogSha256='CharacterNamesDialog.cs';flexibleEditorSha256='FlexibleWorkspaceEditor.cs';layoutServiceSha256='WorkspaceLayoutService.cs';appManifestSha256='app.manifest'}
 foreach($key in $sources.Keys){
     if($receipt.$key -ne (Get-FileHash (Join-Path $root ('Companion/Source/'+$sources[$key]))).Hash){throw ('Candidate source mismatch: '+$key)}

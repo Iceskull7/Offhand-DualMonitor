@@ -87,7 +87,7 @@ namespace Offhand.Companion
 {
     internal static class CompanionVersion
     {
-        internal const string Product = "1.1.0";
+        internal const string Product = "1.2.0";
         internal const string File = Product + ".0";
 
         // Installed Offhand addons compare this upstream writer version against their TOC minimum.
@@ -9501,6 +9501,10 @@ namespace Offhand.Companion
             {
                 if (whatsNew)
                 {
+                    AppendHelpSection(guide, sectionFont, "Save squads in launch order",
+                        "In Multibox, choose the client count and layout. Choose Save as… and enter the squad name and each character in the order you start WoW. You can set this up before opening the game.",
+                        "Select a squad to match running windows by start time. The first client takes slot 1. Drag the tiles to move characters without changing launch order. Save updates this layout, and Edit… changes the names.",
+                        "The Companion uses the order you chose. It cannot verify which character you log in to. Check the preview before applying the layout.");
                     AppendHelpSection(guide, sectionFont, "Choose and arrange your WoW clients",
                         "Open Multibox and choose your client count. Center + sides places your main client between two stacks. Main + strip puts the other clients below it. Pick 16:9, 4:3 or Fill available space.",
                         "Drag a window to move it, drag a corner to resize it, or drop it in the center of another window to exchange positions. Edges snap together. Select Remove Title Bars for an exact game area, then choose Apply layout.",

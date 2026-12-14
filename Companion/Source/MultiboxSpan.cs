@@ -19,10 +19,42 @@ namespace Offhand.Companion
         private string spanSetupSelection;
         private MonitorSelection.Plan spanSetupPlan;
         private AppliedTopology plannerAppliedSpan;
+        private MonitorSelection.Display squadSpanMain, squadSpanWorkspace;
+        private bool squadSpanRequested;
 
         private bool PlannerSpanEnabled { get { return plannerUseSpan != null && plannerUseSpan.Checked; } }
         private WoWClientWindow PlannerSpanClient { get { return PlannerSpanEnabled ? plannerSpanOwner : null; } }
         private int PlannerMainhandMonitor { get { return PlannerSpanEnabled ? plannerMainPicker.SelectedIndex - 1 : -1; } }
+        private int PlannerWorkspaceMonitor { get { return PlannerSpanEnabled ? plannerWorkspacePicker.SelectedIndex - 1 : -1; } }
+        private WoWClientWindow SquadSpanClient { get { return plannerSlots.Count == 0 ? null : plannerSlots[0].Client; } }
+        private bool PlannerSquadSpanMismatch
+        {
+            get {
+                if (!SquadActive || !plannerSpanActive) return false;
+                return !squadSpanRequested || plannerSpanOwner == null || !plannerSpanOwner.SameWindow(SquadSpanClient)
+                    || plannerAppliedSpan == null || plannerAppliedSpan.Screens.Length != 2
+                    || PlannerMainhandMonitor < 0 || PlannerWorkspaceMonitor < 0
+                    || PlannerMainhandMonitor != PlannerMonitorIndex(squadSpanMain, plannerDisplays)
+                    || PlannerWorkspaceMonitor != PlannerMonitorIndex(squadSpanWorkspace, plannerDisplays);
+            }
+        }
+
+        // Loading a squad stages a draft. Only the explicit Span action may change Setup.
+        private void ApplySquadSpan(bool enabled, int mainIndex, int workspaceIndex)
+        {
+            squadSpanMain = mainIndex >= 0 && mainIndex < plannerDisplays.Count ? plannerDisplays[mainIndex] : null;
+            squadSpanWorkspace = workspaceIndex >= 0 && workspaceIndex < plannerDisplays.Count ? plannerDisplays[workspaceIndex] : null;
+            squadSpanRequested = enabled;
+            spanPickerDisplays = null;
+            suggestedSpanClient = null;
+            plannerUseSpan.Checked = enabled;
+            RefreshPlannerSpan(clientSelection.Current);
+        }
+
+        private void ResetSquadSpan()
+        {
+            ApplySquadSpan(false, -1, -1);
+        }
 
         private HashSet<int> PlannerSpanDisplays()
         {
@@ -37,7 +69,7 @@ namespace Offhand.Companion
             else if (spanSetupPlan != null) reserved.UnionWith(spanSetupPlan.Indices);
             else {
                 if (PlannerMainhandMonitor >= 0) reserved.Add(PlannerMainhandMonitor);
-                if (plannerWorkspacePicker.SelectedIndex > 0) reserved.Add(plannerWorkspacePicker.SelectedIndex - 1);
+                if (PlannerWorkspaceMonitor >= 0) reserved.Add(PlannerWorkspaceMonitor);
             }
             return reserved;
         }
@@ -59,14 +91,15 @@ namespace Offhand.Companion
             CompanionUi.StyleCombo(plannerSpanPicker);
             plannerSpanPicker.DropDown += (sender, args) => FitCharacterDropDown(plannerSpanPicker);
             plannerSpanPicker.SelectionChangeCommitted += (sender, args) => {
+                if (SquadActive || squadLoading) return;
                 var choice = plannerSpanPicker.SelectedItem as WoWClientWindow;
                 plannerSpanPicker.DroppedDown = false;
                 suggestedSpanClient = null;
                 SelectClient(choice);
                 RefreshPlannerSpan(clientSelection.Current);
             };
-            plannerMainPicker.SelectedIndexChanged += (sender, args) => PlannerSpanDisplayChanged();
-            plannerWorkspacePicker.SelectedIndexChanged += (sender, args) => PlannerSpanDisplayChanged();
+            plannerMainPicker.SelectedIndexChanged += (sender, args) => PlannerSpanDisplayChanged(plannerMainPicker);
+            plannerWorkspacePicker.SelectedIndexChanged += (sender, args) => PlannerSpanDisplayChanged(plannerWorkspacePicker);
 
             plannerSpanAction = CreateButton("Span Offhand", 0, 0, 115, 30, cBtnPrimaryBg, PlannerGold, PlannerGold);
             plannerSpanAction.AccessibleName = "Span WoW Now with Offhand";
@@ -116,19 +149,28 @@ namespace Offhand.Companion
             PlannerAdd(panel, plannerSpanStatus);
             plannerSpanDetails.Visible = plannerSpanStatus.Visible = false;
             plannerUseSpan.CheckedChanged += (sender, args) => {
-                if (syncingPlannerSpan) return;
+                if (syncingPlannerSpan || squadLoading) return;
+                MarkSquadEdited();
+                if (SquadActive) squadSpanRequested = PlannerSpanEnabled;
                 // A planner draft can use slot 1 before a main client is selected in Setup.
                 // It becomes an Offhand selection only on an explicit Span action.
-                suggestedSpanClient = PlannerSpanEnabled && clientSelection.Current == null && plannerSlots.Count != 0
+                suggestedSpanClient = !SquadActive && PlannerSpanEnabled && clientSelection.Current == null && plannerSlots.Count != 0
                     ? plannerSlots[0].Client : null;
                 SyncPlannerSpan(clientSelection.Current, true);
             };
             return panel;
         }
 
-        private void PlannerSpanDisplayChanged()
+        private void PlannerSpanDisplayChanged(ComboBox picker)
         {
-            if (syncingPlannerSpan || !PlannerSpanEnabled) return;
+            if (syncingPlannerSpan || squadLoading || !PlannerSpanEnabled) return;
+            MarkSquadEdited();
+            if (SquadActive) {
+                int index = picker.SelectedIndex - 1;
+                var display = index < 0 ? null : plannerDisplays[index];
+                if (picker == plannerMainPicker) squadSpanMain = display;
+                else squadSpanWorkspace = display;
+            }
             UpdatePlannerSpanActions();
             OnPlannerSpanChanged();
         }
@@ -154,13 +196,23 @@ namespace Offhand.Companion
                 plannerSpanActive = active;
                 plannerAppliedSpan = applied;
                 if (plannerSpanActive) plannerUseSpan.Checked = true;
+                else if (SquadActive && activeChanged) plannerUseSpan.Checked = squadSpanRequested;
                 plannerUseSpan.Enabled = !plannerSpanActive && !spanInProgress;
                 plannerSpanDetails.Visible = plannerSpanStatus.Visible = PlannerSpanEnabled;
                 if (selected != null || (suggestedSpanClient != null && !plannerClients.Exists(suggestedSpanClient.SameWindow)))
                     suggestedSpanClient = null;
-                var owner = selected ?? suggestedSpanClient;
+                var owner = SquadActive && !plannerSpanActive ? SquadSpanClient : selected ?? suggestedSpanClient;
                 plannerSpanOwner = owner == null ? null : plannerClients.Find(owner.SameWindow);
-                if (!plannerSpanPicker.DroppedDown) {
+                if (SquadActive) {
+                    spanPickerClients = null;
+                    string label = SquadCharacter(0) + (SquadSpanClient == null ? " · waiting" : " · running");
+                    if (plannerSpanPicker.Items.Count != 1 || !label.Equals(plannerSpanPicker.Items[0])) {
+                        plannerSpanPicker.Items.Clear();
+                        plannerSpanPicker.Items.Add(label);
+                        plannerSpanPicker.SelectedIndex = 0;
+                    }
+                }
+                else if (!plannerSpanPicker.DroppedDown) {
                     if (spanPickerClients != plannerClients) {
                         spanPickerClients = plannerClients;
                         plannerSpanPicker.Items.Clear();
@@ -180,8 +232,8 @@ namespace Offhand.Companion
             }
             finally { syncingPlannerSpan = false; }
 
-            if (toggled || wasEnabled != PlannerSpanEnabled || !before.SetEquals(PlannerSpanDisplays()) ||
-                (prior == null ? PlannerSpanClient != null : !prior.SameWindow(PlannerSpanClient)))
+            if (!squadLoading && (toggled || wasEnabled != PlannerSpanEnabled || !before.SetEquals(PlannerSpanDisplays()) ||
+                (!SquadActive && (prior == null ? PlannerSpanClient != null : !prior.SameWindow(PlannerSpanClient)))))
                 OnPlannerSpanChanged();
         }
 
@@ -200,6 +252,12 @@ namespace Offhand.Companion
             if (plannerAppliedSpan != null) {
                 plannerMainPicker.SelectedIndex = PlannerMonitorIndex(plannerAppliedSpan.Mainhand, plannerDisplays) + 1;
                 plannerWorkspacePicker.SelectedIndex = PlannerMonitorIndex(plannerAppliedSpan.Workspace, plannerDisplays) + 1;
+                return;
+            }
+            if (SquadActive) {
+                // Keep missing devices unassigned, even if a different primary is available.
+                plannerMainPicker.SelectedIndex = PlannerMonitorIndex(squadSpanMain, plannerDisplays) + 1;
+                plannerWorkspacePicker.SelectedIndex = PlannerMonitorIndex(squadSpanWorkspace, plannerDisplays) + 1;
                 return;
             }
             // Reuse complete custom workspaces and single-display splits from Setup.
@@ -235,31 +293,36 @@ namespace Offhand.Companion
             bool editable = available && !plannerSpanActive;
             bool valid = reuseSetup ? spanSetupPlan != null : PlannerSpanDisplays().Count == 2;
             plannerMainPicker.Enabled = plannerWorkspacePicker.Enabled = editable && !reuseSetup;
-            plannerSpanPicker.Enabled = editable;
+            plannerSpanPicker.Enabled = editable && !SquadActive;
             plannerSpanAction.Enabled = editable && valid && PlannerSpanClient != null && standardRespanTimer == null;
             plannerRestoreAction.Enabled = available && plannerSpanActive;
-            plannerSpanStatus.Text = plannerSpanActive
-                ? "Offhand is active. Restore Offhand to change slot 1 or its displays."
+            plannerSpanStatus.Text = PlannerSquadSpanMismatch
+                ? "The active Offhand span differs from this squad. Restore Offhand before applying the layout."
+                : plannerSpanActive ? "Offhand is active. Restore Offhand to change slot 1 or its displays."
+                : reuseSetup && SquadActive ? "Switch Setup to a standard two-display layout to span this squad."
                 : reuseSetup ? (valid ? "Using your saved Setup layout. Edit it under Setup or Advanced."
                     : "Review the saved display layout in Setup or Advanced.")
                 : !valid ? "Choose two different displays for Offhand."
+                : SquadActive && PlannerSpanClient == null ? "Waiting for slot 1. Start the clients in squad order."
                 : "Span Offhand applies slot 1. Apply layout places the other clients.";
-            if (PlannerSpanClient != null && layoutNoticeProcessId == PlannerSpanClient.Pid && layoutNoticeIsFailure)
+            if (!PlannerSquadSpanMismatch && PlannerSpanClient != null && layoutNoticeProcessId == PlannerSpanClient.Pid && layoutNoticeIsFailure)
                 plannerSpanStatus.Text = lblLayoutNotice.Text;
         }
 
         private void ApplyPlannerSpan(bool restore)
         {
             var client = PlannerSpanClient;
-            if (client == null) return;
-            if (!restore && client.SameWindow(suggestedSpanClient)) SelectClient(client);
-            if (!client.SameWindow(clientSelection.Current)) {
+            if (client == null || squadLoading || (!restore && !plannerSpanAction.Enabled)) return;
+            if (!restore && (SquadActive || client.SameWindow(suggestedSpanClient))) SelectClient(client);
+            // SelectClient rescans live windows. Launch order may have changed during that scan.
+            if (!client.SameWindow(clientSelection.Current) ||
+                (!restore && SquadActive && (!client.SameWindow(SquadSpanClient) || !plannerSpanAction.Enabled))) {
                 SetMultiboxResult("The selected Offhand window changed. Choose a running client again.");
                 return;
             }
             if (!restore && spanSetupPlan == null) {
                 int main = PlannerMainhandMonitor;
-                int workspace = plannerWorkspacePicker.SelectedIndex - 1;
+                int workspace = PlannerWorkspaceMonitor;
                 if (main < 0 || workspace < 0 || main == workspace || IsCustomSelection() || chkSingleSplit.Checked) return;
                 if (!MonitorSelection.SameDisplays(uiDisplays, plannerDisplays) ||
                     !MonitorSelection.SameDisplays(plannerDisplays, TryReadRestoreDisplays())) {

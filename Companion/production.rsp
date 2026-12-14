@@ -5,6 +5,10 @@ Source/FlexibleWorkspaceEditor.cs
 Source/MultiboxDashboard.cs
 Source/MultiboxGeometry.cs
 Source/MultiboxSpan.cs
+Source/MultiboxLaunchOrder.cs
+Source/MultiboxSquad.cs
+Source/MultiboxSquadDialog.cs
+Source/MultiboxSquadPlanner.cs
 Source/MultiboxMonitorMap.cs
 Source/MultiboxWindows.cs
 Source/MultiboxSession.cs

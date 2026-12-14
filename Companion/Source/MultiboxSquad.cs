@@ -1,0 +1,120 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Web.Script.Serialization;
+
+namespace Offhand.Companion
+{
+    // One record per squad in the existing settings file. Array index = launch
+    // position. Window handles, PIDs and session-specific names never belong here.
+    internal sealed class MultiboxSquad
+    {
+        internal const string Prefix = "MultiboxSquad.";
+        internal const string Last = "MultiboxActiveSquad";
+        private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { RecursionLimit = 12 };
+
+        public int Version;
+        public string Name;
+        public MultiboxLayout Layout;
+        public PlannerPreset? Preset;
+        public PlannerFit Fit;
+        public bool Custom, FullMonitor, Borderless, Span;
+        public Screen Main, Mainhand, Workspace;
+        public Member[] Members;
+
+        internal sealed class Screen
+        {
+            public string Device, Identity;
+
+            internal static Screen Of(MonitorSelection.Display display)
+            {
+                return display == null ? null : new Screen { Device = display.DeviceName, Identity = display.StableId };
+            }
+
+            internal MonitorSelection.Display Reference()
+            {
+                return new MonitorSelection.Display { DeviceName = Device, StableId = Identity };
+            }
+        }
+
+        internal sealed class Member
+        {
+            public string Character;
+            public int Order;
+            public Screen Monitor;
+            // Relative edges, not desktop coordinates. Rounding each shared edge
+            // once keeps snapped windows flush if the display changes resolution.
+            public int Left, Top, Right, Bottom, Width, Height;
+
+            internal void Place(Rectangle tile, Rectangle area)
+            {
+                if (!area.Contains(tile)) throw new InvalidDataException("Review the window positions before saving.");
+                Left = tile.Left - area.Left;
+                Top = tile.Top - area.Top;
+                Right = tile.Right - area.Left;
+                Bottom = tile.Bottom - area.Top;
+                Width = area.Width;
+                Height = area.Height;
+            }
+
+            internal Rectangle? Restore(Rectangle area)
+            {
+                if (Width == 0 || area.Width < 1 || area.Height < 1) return null;
+                int left = Math.Min(area.Width - 1, Scale(Left, Width, area.Width));
+                int top = Math.Min(area.Height - 1, Scale(Top, Height, area.Height));
+                return Rectangle.FromLTRB(area.Left + left, area.Top + top,
+                    area.Left + Math.Max(left + 1, Scale(Right, Width, area.Width)),
+                    area.Top + Math.Max(top + 1, Scale(Bottom, Height, area.Height)));
+            }
+
+            private static int Scale(int value, int from, int to)
+            {
+                return (int)Math.Round((double)value * to / from, MidpointRounding.AwayFromZero);
+            }
+
+            internal bool Valid()
+            {
+                if (!CharacterNames.IsLabel(Character, CharacterNames.MaximumNameLength)) return false;
+                if (Width == 0 && Height == 0) return Left == 0 && Top == 0 && Right == 0 && Bottom == 0;
+                return Monitor != null && Left >= 0 && Top >= 0 && Right > Left && Bottom > Top &&
+                    Right <= Width && Bottom <= Height;
+            }
+        }
+
+        private bool Valid()
+        {
+            if (Version != 1 || !CharacterNames.IsLabel(Name, 64) || Members == null ||
+                Members.Length < 1 || Members.Length > 10 || !Enum.IsDefined(typeof(MultiboxLayout), Layout) ||
+                !Enum.IsDefined(typeof(PlannerFit), Fit) || (Preset.HasValue &&
+                (Custom || !Enum.IsDefined(typeof(PlannerPreset), Preset.Value)))) return false;
+            var order = new HashSet<int>();
+            foreach (var member in Members)
+                if (member == null || !member.Valid() || member.Order < 0 || member.Order >= Members.Length ||
+                    !order.Add(member.Order)) return false;
+            return true;
+        }
+
+        internal string Encode()
+        {
+            if (!Valid()) throw new InvalidDataException("Check the squad name, character names and window layout.");
+            return Json.Serialize(this);
+        }
+
+        internal static MultiboxSquad Read(string record)
+        {
+            // Leave damaged or newer records untouched when editing another squad.
+            if (string.IsNullOrEmpty(record) || record.Length > 65536) return null;
+            try {
+                var squad = Json.Deserialize<MultiboxSquad>(record);
+                return squad != null && squad.Valid() ? squad : null;
+            }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            catch (FormatException) { }
+            catch (OverflowException) { }
+            catch (InvalidCastException) { }
+            return null;
+        }
+    }
+}

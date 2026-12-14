@@ -133,6 +133,89 @@ namespace Offhand.Companion
             Console.WriteLine("PASS: move tolerance, smaller destinations and all four resize handles with each aspect mode.");
         }
 
+        private static void LaunchOrderChecks()
+        {
+            var first = new WoWClientWindow(71, 100, new IntPtr(10), "First", "Wow");
+            var second = new WoWClientWindow(32, 200, new IntPtr(20), "Second", "Wow");
+            var third = new WoWClientWindow(47, 200, new IntPtr(30), "Third", "Wow");
+            var spare = new WoWClientWindow(19, 300, new IntPtr(40), "Spare", "Wow");
+            var matcher = new MultiboxLaunchOrder(3);
+            var late = new[] { third, second };
+            var slots = matcher.Match(late);
+            Check(slots.Length == 3 && slots[0] == second && slots[1] == third && slots[2] == null && late[0] == third,
+                "Equal launch times must use PID order without sorting the caller's discovery list.");
+            slots = matcher.Match(new[] { third, spare, first, second });
+            Check(slots[0] == first && slots[1] == second && slots[2] == third,
+                "A late first window must restore launch order and leave the extra window unassigned.");
+            slots[1] = spare;
+            slots = matcher.Match(new[] { spare, third, first });
+            Check(slots[0] == first && slots[1] == null && slots[2] == third,
+                "Closing a middle client must leave a hole, even with a running spare.");
+            matcher.Resize(5);
+            slots = matcher.Match(new[] { third, first, spare });
+            Check(slots.Length == 5 && slots[1] == null && slots[2] == third,
+                "Changing the number of slots promoted a spare or compacted the team.");
+            matcher.Resize(3);
+            var recreated = new WoWClientWindow(second.Pid, second.StartedUtcTicks, new IntPtr(201), "New title", "Wow");
+            slots = matcher.Match(new[] { recreated, third, first, spare });
+            Check(slots[1] == recreated && slots[2] == third, "A recreated window should return to its process's slot.");
+            slots = matcher.Match(new[] { third, recreated });
+            Check(slots[0] == null && slots[1] == recreated && slots[2] == third, "Losing the first window shifted the team.");
+            var replacement = new WoWClientWindow(second.Pid, 400, second.Handle, "Second", "Wow");
+            slots = matcher.Match(new[] { spare, third, replacement });
+            Check(slots[0] == replacement && slots[1] == null && slots[2] == third,
+                "A PID reused by a new process must fill the first hole, without taking its previous owner's place.");
+            var next = new WoWClientWindow(82, 500, new IntPtr(50), "Next", "Wow");
+            slots = matcher.Match(new[] { spare, next, third, replacement });
+            Check(slots[0] == replacement && slots[1] == next && slots[2] == third,
+                "The next launch must fill the remaining gap and keep other clients in place.");
+            Check(Array.TrueForAll(matcher.Match(new WoWClientWindow[0]), slot => slot == null),
+                "An empty discovery retained a live window.");
+            slots = matcher.Match(new[] { spare, third, third, second });
+            Check(slots[0] == second && slots[1] == third && slots[2] == spare,
+                "An empty session must forget the prior order and never count the same process twice.");
+            var changedPlan = new MultiboxLaunchOrder(2).Match(new[] { spare, first, third });
+            Check(changedPlan.Length == 2 && changedPlan[0] == first && changedPlan[1] == third,
+                "Replacing the matcher must start an independent plan.");
+            matcher.Match(new[] { third });
+            matcher.Match(new[] { next, third });
+            slots = matcher.Match(new[] { next, replacement, third });
+            Check(slots[0] == replacement && slots[1] == third && slots[2] == next,
+                "Two replacements discovered in reverse order must fill both holes around the surviving window.");
+            Console.WriteLine("PASS: launcher order, delayed discovery, gaps, new HWND, PID reuse, spare windows and session reset.");
+        }
+
+        private static void SquadRecordChecks()
+        {
+            var display = new MonitorSelection.Display { DeviceName = "DISPLAY3", StableId = "squad-monitor" };
+            var screen = MultiboxSquad.Screen.Of(display);
+            var first = new MultiboxSquad.Member { Character = "Über = healer", Order = 1, Monitor = screen };
+            var second = new MultiboxSquad.Member { Character = "Étoile", Order = 0, Monitor = screen };
+            var original = new Rectangle(-1920, -1140, 1920, 1080);
+            first.Place(new Rectangle(-1920, -1140, 921, 1080), original);
+            second.Place(new Rectangle(-999, -1140, 999, 1080), original);
+            var squad = new MultiboxSquad { Version = 1, Name = "Duo = 2", Members = new[] { first, second },
+                Main = screen, Layout = MultiboxLayout.Columns, Borderless = true, Fit = PlannerFit.Fill, Custom = true };
+            string record = squad.Encode();
+            var copy = MultiboxSquad.Read(record);
+            Check(copy != null && copy.Name == squad.Name && copy.Members[0].Character == first.Character &&
+                copy.Members[1].Order == 0 && copy.Members[0].Monitor.Identity == display.StableId && copy.Borderless &&
+                copy.Layout == MultiboxLayout.Columns && copy.Custom && !copy.Preset.HasValue,
+                "Squad names, display identity or layout did not survive the round trip.");
+            var moved = new Rectangle(37, 150, 2559, 1393);
+            Rectangle a = copy.Members[0].Restore(moved).Value, b = copy.Members[1].Restore(moved).Value;
+            Check(a.Right == b.Left && Rectangle.Union(a, b) == moved && a.Top == b.Top && a.Bottom == b.Bottom,
+                "Changing resolution split a shared edge or lost the monitor offset.");
+            squad.Preset = PlannerPreset.CenterSides;
+            squad.Custom = false;
+            Check(MultiboxSquad.Read(squad.Encode()).Preset == PlannerPreset.CenterSides, "Named preset lost on read.");
+            foreach (string invalid in new[] { "", "{", "null", "[]", "{}", "{\"Version\":9999999999999999999}",
+                record.Replace("\"Version\":1", "\"Version\":2"), record.Replace("\"Order\":1", "\"Order\":0"),
+                record.Replace("\"Left\":0", "\"Left\":-1") })
+                Check(MultiboxSquad.Read(invalid) == null, "Accepted an invalid squad record: " + invalid);
+            Console.WriteLine("PASS: saved squad validation, Unicode names, order, presets and display-relative edges.");
+        }
+
         private static void FullMonitorChecks()
         {
             var displays = new[] {
@@ -573,6 +656,8 @@ namespace Offhand.Companion
             LayoutChecks();
             PresetChecks();
             SnapChecks();
+            LaunchOrderChecks();
+            SquadRecordChecks();
             FullMonitorChecks();
             MapChecks();
             HoverChecks();

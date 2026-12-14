@@ -808,7 +808,7 @@ namespace Offhand.Companion
                 var heading=One<Label>(dialog, label=>true);
                 if (!heading.Text.Contains(CompanionForm.BaseVersion))
                     throw new Exception("Update notes must show the Companion product version.");
-                string[] sections = { "Choose and arrange your WoW clients", "Activate windows by hovering",
+                string[] sections = { "Save squads in launch order", "Choose and arrange your WoW clients", "Activate windows by hovering",
                     "Keep or restore window positions", "Companion updates" };
                 int previousHeading = -1;
                 foreach (string section in sections) {
@@ -1409,6 +1409,154 @@ namespace Offhand.Companion
             if (map.Capture) throw new Exception("A drop left the monitor map holding mouse capture.");
         }
 
+        private static IList<MultiboxMonitorMap.Slot> SquadTiles(CompanionForm form)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var map = One<MultiboxMonitorMap>(form, control => true);
+            return (IList<MultiboxMonitorMap.Slot>)typeof(MultiboxMonitorMap).GetField("slots", flags).GetValue(map);
+        }
+
+        private static Rectangle[] SquadPositions(CompanionForm form)
+        {
+            return SquadTiles(form).OrderBy(t => t.Number).Select(t => t.Bounds).ToArray();
+        }
+
+        private static void CheckSquadBindings(CompanionForm form, string[] characters, params WoWClientWindow[] expected)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var slots = (System.Collections.IList)typeof(CompanionForm).GetField("plannerSlots", flags).GetValue(form);
+            if (slots.Count != characters.Length) throw new Exception("Wrong slot count after switching squads: " + slots.Count);
+            var tiles = SquadTiles(form);
+            for (int i = 0; i < slots.Count; i++) {
+                var client = (WoWClientWindow)slots[i].GetType().GetField("Client", flags).GetValue(slots[i]);
+                var wanted = i < expected.Length ? expected[i] : null;
+                var picker = One<ComboBox>(form, box => box.AccessibleName == "Client for slot " + (i + 1));
+                if (wanted == null ? client != null : !wanted.SameWindow(client))
+                    throw new Exception("Wrong launch binding for slot " + (i + 1) + " (" + characters[i] + ").");
+                if (picker.Enabled || !picker.Text.Contains(characters[i]) ||
+                    !tiles.Any(t => (t.Number == i + 1 || (i == 0 && t.IsOffhand)) && t.Label.Contains(characters[i])))
+                    throw new Exception("Missing squad label or editable client for slot " + (i + 1) + ": " + picker.Text);
+            }
+        }
+
+        private static void CheckSquadRestart(List<MonitorSelection.Display> displays, string[] characters, Rectangle[] saved)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var type = typeof(CompanionForm);
+            using (var form = new CompanionForm()) {
+                type.GetField("uiDisplays", flags).SetValue(form, displays);
+                Action<WoWClientWindow[]> scan = windows => {
+                    var roster = windows.ToList();
+                    type.GetField("knownClients", flags).SetValue(form, roster);
+                    type.GetMethod("RefreshMultiboxRows", flags).Invoke(form, new object[] { roster, null });
+                };
+                scan(new WoWClientWindow[0]);
+                CheckSquadBindings(form, characters);
+                var picker = One<ComboBox>(form, box => box.AccessibleName == "Squad");
+                if (picker.Text != "Raid" || picker.Items.Count != 3 || !picker.Items.Contains("Duo") ||
+                    One<Button>(form, button => button.Text == "Apply layout").Enabled || !SquadPositions(form).SequenceEqual(saved))
+                    throw new Exception("Reopening without WoW lost the active squad, a saved profile or a custom placement.");
+
+                // Every handle and PID changed. Discovery and alphabetical order
+                // both disagree with launch order, including a tie between slots 2 and 3.
+                var first = new WoWClientWindow(630, 21, new IntPtr(61), "Zed", "Wow");
+                var second = new WoWClientWindow(240, 22, new IntPtr(62), "Amy", "Wow");
+                var third = new WoWClientWindow(450, 22, new IntPtr(63), "Bert", "Wow");
+                var fourth = new WoWClientWindow(120, 23, new IntPtr(64), "Una", "Wow");
+                var fifth = new WoWClientWindow(510, 24, new IntPtr(65), "Jen", "Wow");
+                scan(new[] { second, first });
+                CheckSquadBindings(form, characters, first, second);
+                scan(new[] { third, fifth, second, first, fourth });
+                CheckSquadBindings(form, characters, first, second, third, fourth, fifth);
+                scan(new[] { fifth, fourth, first, third });
+                CheckSquadBindings(form, characters, first, null, third, fourth, fifth);
+                type.GetMethod("SaveSquad", flags).Invoke(form, new object[] { "Raid", characters, false });
+                CheckSquadBindings(form, characters, first, null, third, fourth, fifth);
+                type.GetField("uiDisplays", flags).SetValue(form, displays.AsEnumerable().Reverse().ToList());
+                scan(new[] { third, first, fifth, fourth });
+                CheckSquadBindings(form, characters, first, null, third, fourth, fifth);
+                var replacement = new WoWClientWindow(240, 25, new IntPtr(66), "Kai", "Wow");
+                scan(new[] { replacement, first, fifth, third, fourth });
+                CheckSquadBindings(form, characters, first, replacement, third, fourth, fifth);
+                if (!SquadPositions(form).SequenceEqual(saved))
+                    throw new Exception("Discovery or a replacement client changed the saved squad geometry.");
+            }
+        }
+
+        private static void CheckSavedSquads(CompanionForm form, List<MonitorSelection.Display> displays, List<WoWClientWindow> clients)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var type = typeof(CompanionForm);
+            Action<string, string[], bool> save = (name, members, create) =>
+                type.GetMethod("SaveSquad", flags).Invoke(form, new object[] { name, members, create });
+            Action<string> load = name => type.GetMethod("LoadSquad", flags).Invoke(form, new object[] { name });
+            Action delete = () => type.GetMethod("DeleteSquad", flags).Invoke(form, null);
+            var picker = One<ComboBox>(form, box => box.AccessibleName == "Squad");
+            var span = One<CheckBox>(form, box => box.AccessibleName == "Use Offhand span");
+            var originalNames = clients.Select(c => c.DisplayName).ToArray();
+            var raid = new[] { "Astra", "Bram", "Cora", "Dario", "Elra" };
+            var duo = new[] { "Eira", "Finn" };
+            // The caller has already swapped two clients and hand-placed one on the upper screen.
+            var saved = SquadPositions(form);
+            save("Raid", raid, true);
+            CheckSquadBindings(form, raid, clients.ToArray());
+            load(null);
+            One<Button>(form, b => b.AccessibleName == "Slot count 2").PerformClick();
+            save("Pair", new[] { "Finn", "Eira" }, true);
+            span.Checked = true;
+            One<ComboBox>(form, box => box.AccessibleName == "Offhand main display").SelectedIndex = 1;
+            One<ComboBox>(form, box => box.AccessibleName == "Offhand workspace display").SelectedIndex = 2;
+            save("Duo", duo, false);
+            load("Raid");
+            if (span.Checked || picker.Items.Contains("Pair") || !SquadPositions(form).SequenceEqual(saved))
+                throw new Exception("Switching squads lost a manual placement, retained a renamed squad or leaked its span.");
+            CheckSquadBindings(form, raid, clients.ToArray());
+            CheckSquadRestart(displays, raid, saved);
+            // A different Setup selection must not override slot 1 in an active squad.
+            var selection = (WoWClientSelection)type.GetField("clientSelection", flags).GetValue(form);
+            selection.Select(clients[2]);
+            load("Duo");
+            CheckSquadBindings(form, duo, clients[0], clients[1]);
+            if (!span.Checked || !SquadTiles(form).Where(t => t.IsOffhand).Select(t => t.MonitorIndex).OrderBy(i => i).SequenceEqual(new[] { 0, 1 }) ||
+                !clients[0].SameWindow((WoWClientWindow)type.GetProperty("PlannerSpanClient", flags).GetValue(form, null)))
+                throw new Exception("The saved Offhand pair must use the first launch, even with other WoW clients open.");
+            delete();
+            selection.Select(clients[0]);
+            if (span.Checked || picker.Items.Count != 2 || picker.Items.Contains("Duo"))
+                throw new Exception("Deleting a squad must clear its Offhand draft and preserve the other squad.");
+            load("Raid");
+            delete();
+            var path = (string)type.GetField("configPath", System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Static).GetValue(null);
+            var settings = PreferenceFile.Read(path);
+            if (settings.ContainsKey(MultiboxSquad.Last) || settings.Keys.Any(k => k.StartsWith(MultiboxSquad.Prefix, StringComparison.Ordinal)))
+                throw new Exception("Deleted squads or their last selection survived on disk.");
+            if (picker.Items.Count != 1 || picker.SelectedIndex != 0 || !clients.Select(c => c.DisplayName).SequenceEqual(originalNames) ||
+                SquadTiles(form).Any(t => raid.Any(t.Label.Contains)) ||
+                !One<ComboBox>(form, box => box.AccessibleName == "Client for slot 1").Enabled)
+                throw new Exception("Squad deletion left a stale selection or changed manual client names.");
+            Console.WriteLine("PASS: saved 5- and 2-client squads, editing, Offhand, custom positions, restart, launch order, gaps and deletion.");
+        }
+
+        private static void SaveThroughSquadDialog(CompanionForm form, string name, string[] members)
+        {
+            bool saved = false;
+            form.BeginInvoke(new Action(() => {
+                var editor = Application.OpenForms.OfType<MultiboxSquadDialog>().Single();
+                try {
+                    One<TextBox>(editor, field => field.AccessibleName == "Squad name").Text = name;
+                    for (int i = 0; i < members.Length; i++)
+                        One<TextBox>(editor, field => field.AccessibleName == "Character " + (i + 1)).Text = members[i];
+                    One<Button>(editor, button => button.Text == "Save squad").PerformClick();
+                    saved = editor.DialogResult == DialogResult.OK;
+                }
+                finally { if (!saved) editor.Close(); }
+            }));
+            One<Button>(form, button => button.AccessibleName == "Save as new squad").PerformClick();
+            if (!saved || One<ComboBox>(form, box => box.AccessibleName == "Squad").Text != name)
+                throw new Exception("Save as did not select the new squad: " + name);
+        }
+
         private static void CheckFiveClientPlan(CompanionForm form, Control planner, Action savePreview)
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1499,6 +1647,9 @@ namespace Offhand.Companion
             if (tile(4).Slot.Bounds != upperPlacement || tile(5).Slot.Bounds.IntersectsWith(tile(2).Slot.Bounds))
                 throw new Exception("Reassigning another client must make room on its destination and preserve the upper window.");
 
+            CheckSavedSquads(form, displays, clients);
+            for (int i = 1; i <= 5; i++) client(i).SelectedIndex = i;
+            refresh();
             click("CenterSides layout");
             ratio.SelectedIndex = 0;
             if (tile(4).Slot.Bounds.Width != 2560 || tile(4).Slot.Bounds.Height != 720)
@@ -1565,9 +1716,38 @@ namespace Offhand.Companion
             click("CenterSides layout");
             click("Select slot 1");
             refresh();
+            var names = new[] { "Orion", "Lyra", "Vega", "Atlas", "Nova" };
+            var running = clients.ToArray();
+            clients.Clear();
+            refresh();
+            SaveThroughSquadDialog(form, "Dungeon", names);
+            CheckSquadBindings(form, names);
+            clients.AddRange(running);
+            refresh();
+            CheckSquadBindings(form, names, running);
+            click("Slot count 3");
+            string[] trio = { "Ash", "Moon", "Sky" };
+            SaveThroughSquadDialog(form, "Trio", trio);
+            CheckSquadBindings(form, trio, clients.Take(3).ToArray());
+            DragTile(map, MapCenter(tile(2).Area), MapCenter(tile(3).Area));
+            var swapped = SquadPositions(form);
+            click("Save squad layout");
+            var squads = One<ComboBox>(form, box => box.AccessibleName == "Squad");
+            squads.SelectedItem = "Dungeon";
+            CheckSquadBindings(form, names, clients.ToArray());
+            squads.SelectedItem = "Trio";
+            CheckSquadBindings(form, trio, clients.Take(3).ToArray());
+            if (!swapped.SequenceEqual(SquadPositions(form)))
+                throw new Exception("The saved Trio lost its client swap.");
+            squads.SelectedItem = "Dungeon";
+            refresh();
+            Console.WriteLine("PASS: saving two teams through the editor, applying a swap and switching via the squad picker.");
             if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
                 CheckPlannerHover(planner, savePreview);
             else savePreview();
+            typeof(CompanionForm).GetMethod("DeleteSquad", flags).Invoke(form, null);
+            squads.SelectedItem = "Trio";
+            typeof(CompanionForm).GetMethod("DeleteSquad", flags).Invoke(form, null);
         }
 
         private static void CheckMultiboxPage()
