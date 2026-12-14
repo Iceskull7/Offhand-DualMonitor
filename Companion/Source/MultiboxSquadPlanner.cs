@@ -17,16 +17,23 @@ namespace Offhand.Companion
         private int unreadableSquads;
         private bool SquadActive { get { return squadKey != null; } }
 
-        private string SquadCharacter(int index)
+        private string SquadClass(int index)
         {
-            if (!SquadActive || index < 0 || index >= squads[squadKey].Members.Length) return "";
-            return squads[squadKey].Members[index].Character;
+            if (!SquadActive) return "";
+            var squad = squads[squadKey];
+            if (index >= squad.Members.Length) return SquadClasses.Default(index);
+            return squad.Version == 1 ? "" : squad.Members[index].ClassName;
         }
 
         private string SquadLabel(int index)
         {
-            string character = SquadCharacter(index);
-            return character.Length == 0 ? "Client " + (index + 1) : character;
+            string label = SquadClass(index);
+            return label.Length == 0 ? "Client " + (index + 1) : label;
+        }
+
+        private Color SquadAccent(int index)
+        {
+            return SquadClasses.ColorFor(SquadClass(index));
         }
 
         private Control CreateSquadBar()
@@ -73,9 +80,9 @@ namespace Offhand.Companion
             squadEdit.AccessibleName = "Edit squad and launch order";
             squadDelete = CreateButton("Delete", 0, 0, 70, 28, PlannerField, PlannerText, PlannerLine);
             squadDelete.AccessibleName = "Delete squad";
-            uiToolTips.SetToolTip(create, "Save this layout and name each character in launch order.");
+            uiToolTips.SetToolTip(create, "Save this layout and choose classes in launch order.");
             uiToolTips.SetToolTip(squadSave, "Update the selected squad with the current layout.");
-            uiToolTips.SetToolTip(squadEdit, "Edit the squad name and the character for each launch number.");
+            uiToolTips.SetToolTip(squadEdit, "Edit the squad name and the class for each launch number.");
             create.Click += (sender, args) => EditSquad(true, true);
             squadEdit.Click += (sender, args) => EditSquad(false, true);
             squadSave.Click += (sender, args) => EditSquad(false, false);
@@ -147,11 +154,12 @@ namespace Offhand.Companion
         {
             squadSave.Enabled = squadEdit.Enabled = squadDelete.Enabled = SquadActive;
             manualNames.Visible = !SquadActive;
-            string text = "Choose a layout, then Save as… to assign character names in launch order.";
+            string text = "Choose a layout, then Save as… to choose classes in launch order.";
             if (SquadActive) {
                 int ready = plannerSlots.FindAll(slot => slot.Client != null).Count;
                 int extra = plannerClients.Count - ready;
                 text = ready + "/" + plannerSlots.Count + " running  ·  Start WoW in numbered order. Drag tiles to change positions.";
+                if (squads[squadKey].Version == 1) text += "  ·  Choose Edit… to assign classes";
                 if (extra > 0) text += "  ·  " + extra + " unassigned";
                 if (squadDirty) text += "  ·  Unsaved changes";
             }
@@ -178,30 +186,28 @@ namespace Offhand.Companion
         private void EditSquad(bool saveAs, bool prompt)
         {
             string name = saveAs ? "" : squads[squadKey].Name;
-            string[] characters = new string[plannerSlots.Count];
-            var live = new MultiboxLaunchOrder(characters.Length).Match(plannerClients);
-            for (int i = 0; i < characters.Length; i++) {
-                characters[i] = SquadCharacter(i);
-                if (characters[i].Length == 0 && live[i] != null)
-                    characters[i] = live[i].CharacterLabel;
-            }
-            if (saveAs || prompt || characters.Length != squads[squadKey].Members.Length) {
-                using (var dialog = new MultiboxSquadDialog(name, characters, saveAs)) {
+            string[] classes = new string[plannerSlots.Count];
+            var current = SquadActive ? squads[squadKey] : null;
+            bool legacy = current != null && current.Version == 1;
+            for (int i = 0; i < classes.Length; i++)
+                classes[i] = legacy && i < current.Members.Length ? current.Members[i].Character : SquadClass(i);
+            if (saveAs || prompt || legacy || classes.Length != current.Members.Length) {
+                using (var dialog = new MultiboxSquadDialog(name, classes, saveAs)) {
                     dialog.NameTaken = value => SquadNameTaken(value, saveAs);
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
                     name = dialog.SquadName;
-                    characters = dialog.Characters;
+                    classes = dialog.Classes;
                 }
             }
-            try { SaveSquad(name, characters, saveAs); }
+            try { SaveSquad(name, classes, saveAs); }
             catch (Exception ex) { SetMultiboxResult("Could not save squad. " + ex.Message); }
         }
 
-        private void SaveSquad(string name, string[] characters, bool saveAs)
+        private void SaveSquad(string name, string[] classes, bool saveAs)
         {
             name = (name ?? "").Trim();
             string key = saveAs ? MultiboxSquad.Prefix + Guid.NewGuid().ToString("N") : squadKey;
-            if (key == null || characters == null || characters.Length != plannerSlots.Count)
+            if (key == null || classes == null || classes.Length != plannerSlots.Count)
                 throw new InvalidOperationException("Review the squad and its client count before saving.");
             if (SquadNameTaken(name, saveAs)) throw new InvalidOperationException("This squad name is already in use.");
             if (saveAs && ChangingSquadBlocked() && (!plannerSpanActive || PlannerSpanClient == null ||
@@ -214,7 +220,7 @@ namespace Offhand.Companion
             var areas = PlannerAreas();
             var tiles = PlannedRectangles();
             var squad = new MultiboxSquad {
-                Version = 1, Name = name, Layout = plannerLayout, Fit = WindowFit, Preset = plannerPreset,
+                Version = 2, Name = name, Layout = plannerLayout, Fit = WindowFit, Preset = plannerPreset,
                 Custom = plannerCustom, FullMonitor = multiboxFullMonitor.Checked, Borderless = multiboxTitles.Checked,
                 Main = MultiboxSquad.Screen.Of(plannerMain), Span = PlannerSpanEnabled,
                 Mainhand = SavedScreen(PlannerMainhandMonitor), Workspace = SavedScreen(PlannerWorkspaceMonitor),
@@ -222,7 +228,7 @@ namespace Offhand.Companion
             };
             for (int i = 0; i < squad.Members.Length; i++) {
                 var slot = plannerSlots[i];
-                var member = new MultiboxSquad.Member { Character = (characters[i] ?? "").Trim(), Order = slot.Order,
+                var member = new MultiboxSquad.Member { ClassName = (classes[i] ?? "").Trim(), Order = slot.Order,
                     Monitor = MultiboxSquad.Screen.Of(slot.Monitor) };
                 if (!IsSpanSlot(slot)) {
                     var tile = tiles.Find(item => item.Number == i + 1);

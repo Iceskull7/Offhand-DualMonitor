@@ -213,7 +213,27 @@ namespace Offhand.Companion
                 record.Replace("\"Version\":1", "\"Version\":2"), record.Replace("\"Order\":1", "\"Order\":0"),
                 record.Replace("\"Left\":0", "\"Left\":-1") })
                 Check(MultiboxSquad.Read(invalid) == null, "Accepted an invalid squad record: " + invalid);
-            Console.WriteLine("PASS: saved squad validation, Unicode names, order, presets and display-relative edges.");
+            string[] defaults = { "Paladin", "Priest", "Mage", "Warlock", "Hunter" };
+            int[] colors = { 0xF48CBA, 0xFFFFFF, 0x3FC7EB, 0x8788EE, 0xAAD372 };
+            for (int i = 0; i < defaults.Length; i++) {
+                Color color = SquadClasses.ColorFor(SquadClasses.Default(i));
+                Check(SquadClasses.Default(i) == defaults[i] && color.A == 255 && (color.ToArgb() & 0xFFFFFF) == colors[i],
+                    "Wrong launch default or WoW class color at position " + (i + 1));
+            }
+            squad.Version = 2;
+            first.Character = second.Character = null;
+            foreach (string name in SquadClasses.Names) {
+                first.ClassName = second.ClassName = name;
+                record = squad.Encode();
+                copy = MultiboxSquad.Read(record);
+                Check(copy != null && copy.Members[0].ClassName == name && copy.Members[1].ClassName == name &&
+                    copy.Members[0].Order == 1 && copy.Members[0].Restore(moved) == a,
+                    "Repeated class failed to retain both launch positions and geometry for " + name);
+            }
+            Check(MultiboxSquad.Read(record.Replace(first.ClassName, "Unknown")) == null &&
+                MultiboxSquad.Read(record.Replace("\"Version\":2", "\"Version\":3")) == null,
+                "Unexpected class or future squad format accepted.");
+            Console.WriteLine("PASS: squad validation, legacy names, class colors, duplicates, order, presets and display-relative edges.");
         }
 
         private static void FullMonitorChecks()

@@ -663,7 +663,7 @@ namespace Offhand.Companion
                     slot.Badge.Click += (sender, args) => { plannerSelected = index; UpdatePlannerView(); };
                     slot.ClientPicker = PlannerCombo("Client for slot " + number);
                     slot.MonitorPicker = PlannerCombo("Monitor for slot " + number);
-                    CompanionUi.StyleCombo(slot.ClientPicker);
+                    CompanionUi.StyleCombo(slot.ClientPicker, null, () => SquadClasses.TextColor(SquadAccent(index)));
                     slot.ClientPicker.DropDown += (sender, args) => FitCharacterDropDown(slot.ClientPicker);
                     CompanionUi.StyleCombo(slot.MonitorPicker);
                     slot.ClientPicker.SelectedIndexChanged += (sender, args) => {
@@ -933,6 +933,7 @@ namespace Offhand.Companion
                     string character = SquadActive && !PlannerSquadSpanMismatch ? SquadLabel(0) :
                         owner == null ? "" : owner.DisplayName;
                     result.Add(new MultiboxMonitorMap.Slot { Number = 0, MonitorIndex = i, IsOffhand = true,
+                        ClassColor = PlannerSquadSpanMismatch ? Color.Empty : SquadAccent(0),
                         Label = character.Length == 0 ? role : role + " · " + character, Bounds = plannerDisplays[i].Bounds });
                     continue;
                 }
@@ -949,7 +950,8 @@ namespace Offhand.Companion
                     Rectangle target = slot.Manual.HasValue
                         ? MultiboxGeometry.Move(slot.Manual.Value, area, new Rectangle[0], 0, WindowFit)
                         : MultiboxGeometry.Fit(bounds[n], WindowFit);
-                    result.Add(new MultiboxMonitorMap.Slot { Number = number, MonitorIndex = i, Bounds = target, Label = caption });
+                    result.Add(new MultiboxMonitorMap.Slot { Number = number, MonitorIndex = i, Bounds = target,
+                        Label = caption, ClassColor = SquadAccent(number - 1) });
                 }
             }
             return result;
@@ -974,7 +976,9 @@ namespace Offhand.Companion
             }
             for (int i = 0; i < plannerSlots.Count; ++i) {
                 var row = plannerSlots[i];
-                row.Badge.FlatAppearance.BorderColor = i == plannerSelected ? MultiboxMonitorMap.SlotColor(i + 1) : PlannerLine;
+                Color accent = SquadAccent(i);
+                row.Badge.ForeColor = accent.IsEmpty ? MultiboxMonitorMap.SlotColor(i + 1) : accent;
+                row.Badge.FlatAppearance.BorderColor = i == plannerSelected ? row.Badge.ForeColor : PlannerLine;
             }
             var rectangles = PlannedRectangles();
             var selected = rectangles.Find(rect => rect.Number == plannerSelected + 1);

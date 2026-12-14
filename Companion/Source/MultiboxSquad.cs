@@ -6,6 +6,36 @@ using System.Web.Script.Serialization;
 
 namespace Offhand.Companion
 {
+    internal static class SquadClasses
+    {
+        // The first five also define the initial launch order for a new squad.
+        internal static readonly string[] Names = {
+            "Paladin", "Priest", "Mage", "Warlock", "Hunter", "Death Knight", "Demon Hunter",
+            "Druid", "Evoker", "Monk", "Rogue", "Shaman", "Warrior"
+        };
+
+        private static readonly int[] Colors = {
+            0xF48CBA, 0xFFFFFF, 0x3FC7EB, 0x8788EE, 0xAAD372, 0xC41E3A, 0xA330C9,
+            0xFF7C0A, 0x33937F, 0x00FF98, 0xFFF468, 0x0070DD, 0xC69B6D
+        };
+
+        internal static string Default(int index) { return Names[index % Names.Length]; }
+
+        // Preserve the exact swatch and stripe. Lighten only the darker
+        // class labels against the navy fields and map tiles.
+        internal static Color TextColor(Color color)
+        {
+            if (color.IsEmpty || color.R * 299 + color.G * 587 + color.B * 114 >= 125000) return color;
+            return Color.FromArgb((color.R + 255) / 2, (color.G + 255) / 2, (color.B + 255) / 2);
+        }
+
+        internal static Color ColorFor(string name)
+        {
+            int index = Array.IndexOf(Names, name);
+            return index < 0 ? Color.Empty : Color.FromArgb(unchecked((int)0xFF000000) | Colors[index]);
+        }
+    }
+
     // One record per squad in the existing settings file. Array index = launch
     // position. Window handles, PIDs and session-specific names never belong here.
     internal sealed class MultiboxSquad
@@ -40,7 +70,8 @@ namespace Offhand.Companion
 
         internal sealed class Member
         {
-            public string Character;
+            public string Character { get; set; } // Only used to identify slots from the original squad editor.
+            public string ClassName;
             public int Order;
             public Screen Monitor;
             // Relative edges, not desktop coordinates. Rounding each shared edge
@@ -73,9 +104,12 @@ namespace Offhand.Companion
                 return (int)Math.Round((double)value * to / from, MidpointRounding.AwayFromZero);
             }
 
-            internal bool Valid()
+            internal bool Valid(int version)
             {
-                if (!CharacterNames.IsLabel(Character, CharacterNames.MaximumNameLength)) return false;
+                if (version == 1) {
+                    if (!CharacterNames.IsLabel(Character, CharacterNames.MaximumNameLength)) return false;
+                }
+                else if (SquadClasses.ColorFor(ClassName).IsEmpty) return false;
                 if (Width == 0 && Height == 0) return Left == 0 && Top == 0 && Right == 0 && Bottom == 0;
                 return Monitor != null && Left >= 0 && Top >= 0 && Right > Left && Bottom > Top &&
                     Right <= Width && Bottom <= Height;
@@ -84,20 +118,20 @@ namespace Offhand.Companion
 
         private bool Valid()
         {
-            if (Version != 1 || !CharacterNames.IsLabel(Name, 64) || Members == null ||
+            if ((Version != 1 && Version != 2) || !CharacterNames.IsLabel(Name, 64) || Members == null ||
                 Members.Length < 1 || Members.Length > 10 || !Enum.IsDefined(typeof(MultiboxLayout), Layout) ||
                 !Enum.IsDefined(typeof(PlannerFit), Fit) || (Preset.HasValue &&
                 (Custom || !Enum.IsDefined(typeof(PlannerPreset), Preset.Value)))) return false;
             var order = new HashSet<int>();
             foreach (var member in Members)
-                if (member == null || !member.Valid() || member.Order < 0 || member.Order >= Members.Length ||
+                if (member == null || !member.Valid(Version) || member.Order < 0 || member.Order >= Members.Length ||
                     !order.Add(member.Order)) return false;
             return true;
         }
 
         internal string Encode()
         {
-            if (!Valid()) throw new InvalidDataException("Check the squad name, character names and window layout.");
+            if (!Valid()) throw new InvalidDataException("Check the squad name, classes and window layout.");
             return Json.Serialize(this);
         }
 

@@ -1421,21 +1421,24 @@ namespace Offhand.Companion
             return SquadTiles(form).OrderBy(t => t.Number).Select(t => t.Bounds).ToArray();
         }
 
-        private static void CheckSquadBindings(CompanionForm form, string[] characters, params WoWClientWindow[] expected)
+        private static void CheckSquadBindings(CompanionForm form, string[] classes, params WoWClientWindow[] expected)
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             var slots = (System.Collections.IList)typeof(CompanionForm).GetField("plannerSlots", flags).GetValue(form);
-            if (slots.Count != characters.Length) throw new Exception("Wrong slot count after switching squads: " + slots.Count);
+            if (slots.Count != classes.Length) throw new Exception("Wrong slot count after switching squads: " + slots.Count);
             var tiles = SquadTiles(form);
             for (int i = 0; i < slots.Count; i++) {
                 var client = (WoWClientWindow)slots[i].GetType().GetField("Client", flags).GetValue(slots[i]);
                 var wanted = i < expected.Length ? expected[i] : null;
                 var picker = One<ComboBox>(form, box => box.AccessibleName == "Client for slot " + (i + 1));
                 if (wanted == null ? client != null : !wanted.SameWindow(client))
-                    throw new Exception("Wrong launch binding for slot " + (i + 1) + " (" + characters[i] + ").");
-                if (picker.Enabled || !picker.Text.Contains(characters[i]) ||
-                    !tiles.Any(t => (t.Number == i + 1 || (i == 0 && t.IsOffhand)) && t.Label.Contains(characters[i])))
-                    throw new Exception("Missing squad label or editable client for slot " + (i + 1) + ": " + picker.Text);
+                    throw new Exception("Wrong launch binding for slot " + (i + 1) + " (" + classes[i] + ").");
+                Color color = SquadClasses.ColorFor(classes[i]);
+                var badge = One<Button>(form, button => button.AccessibleName == "Select slot " + (i + 1));
+                var matches = tiles.Where(t => t.Number == i + 1 || (i == 0 && t.IsOffhand)).ToArray();
+                if (color.IsEmpty || picker.Enabled || !picker.Text.Contains(classes[i]) || badge.ForeColor != color ||
+                    matches.Length == 0 || matches.Any(t => !t.Label.Contains(classes[i]) || t.ClassColor != color))
+                    throw new Exception("Missing squad class, color or locked binding for slot " + (i + 1) + ": " + picker.Text);
             }
         }
 
@@ -1494,15 +1497,15 @@ namespace Offhand.Companion
             var picker = One<ComboBox>(form, box => box.AccessibleName == "Squad");
             var span = One<CheckBox>(form, box => box.AccessibleName == "Use Offhand span");
             var originalNames = clients.Select(c => c.DisplayName).ToArray();
-            var raid = new[] { "Astra", "Bram", "Cora", "Dario", "Elra" };
-            var duo = new[] { "Eira", "Finn" };
+            var raid = new[] { "Paladin", "Priest", "Mage", "Warlock", "Hunter" };
+            var duo = new[] { "Hunter", "Priest" };
             // The caller has already swapped two clients and hand-placed one on the upper screen.
             var saved = SquadPositions(form);
             save("Raid", raid, true);
             CheckSquadBindings(form, raid, clients.ToArray());
             load(null);
             One<Button>(form, b => b.AccessibleName == "Slot count 2").PerformClick();
-            save("Pair", new[] { "Finn", "Eira" }, true);
+            save("Pair", new[] { "Priest", "Hunter" }, true);
             span.Checked = true;
             One<ComboBox>(form, box => box.AccessibleName == "Offhand main display").SelectedIndex = 1;
             One<ComboBox>(form, box => box.AccessibleName == "Offhand workspace display").SelectedIndex = 2;
@@ -1545,8 +1548,12 @@ namespace Offhand.Companion
                 var editor = Application.OpenForms.OfType<MultiboxSquadDialog>().Single();
                 try {
                     One<TextBox>(editor, field => field.AccessibleName == "Squad name").Text = name;
-                    for (int i = 0; i < members.Length; i++)
-                        One<TextBox>(editor, field => field.AccessibleName == "Character " + (i + 1)).Text = members[i];
+                    for (int i = 0; i < members.Length; i++) {
+                        var field = One<ComboBox>(editor, box => box.AccessibleName == "Class " + (i + 1));
+                        if (members.Length == 5 && (string)field.SelectedItem != members[i])
+                            throw new Exception("Wrong default class for launch number " + (i + 1));
+                        field.SelectedItem = members[i];
+                    }
                     One<Button>(editor, button => button.Text == "Save squad").PerformClick();
                     saved = editor.DialogResult == DialogResult.OK;
                 }
@@ -1716,7 +1723,7 @@ namespace Offhand.Companion
             click("CenterSides layout");
             click("Select slot 1");
             refresh();
-            var names = new[] { "Orion", "Lyra", "Vega", "Atlas", "Nova" };
+            var names = new[] { "Paladin", "Priest", "Mage", "Warlock", "Hunter" };
             var running = clients.ToArray();
             clients.Clear();
             refresh();
@@ -1726,7 +1733,7 @@ namespace Offhand.Companion
             refresh();
             CheckSquadBindings(form, names, running);
             click("Slot count 3");
-            string[] trio = { "Ash", "Moon", "Sky" };
+            string[] trio = { "Mage", "Hunter", "Mage" };
             SaveThroughSquadDialog(form, "Trio", trio);
             CheckSquadBindings(form, trio, clients.Take(3).ToArray());
             DragTile(map, MapCenter(tile(2).Area), MapCenter(tile(3).Area));

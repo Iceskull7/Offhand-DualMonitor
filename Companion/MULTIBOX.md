@@ -1,15 +1,19 @@
 # Offhand Multibox Companion
 
-**Version 1.2.0** adds saved squads. Each squad has its own character launch order, monitor assignments, window sizes and positions, aspect ratio, title bars, taskbar coverage and optional Offhand display pair.
+**Version 1.2.0** adds saved squads with class names and WoW class colors. Switch between a duo, a trio and a full party without rebuilding your layout. Each squad remembers its launch order, monitors, window sizes and positions, aspect ratio, title bars, taskbar coverage and optional Offhand display pair.
+
+[See a five-client squad on the monitor map](https://github.com/Iceskull7/Offhand-DualMonitor/releases/download/v1.2.0/multibox-planner.png)
 
 Download the portable ZIP and `checksums-sha256.txt` from the same release. Compare the output of `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell with the checksum. Exit the old Companion from the tray, extract the ZIP and open `Offhand.exe`. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
 
 ## Save a squad
 
 1. Open **Multibox**, choose the client count and arrange the windows on the map. You can do this before starting WoW.
-2. Click **Save as…**. Name the squad and enter one character per launch number. Save a separate squad for each team, such as Duo, Trio and Dungeon.
-3. Select the squad and start WoW in that order. The oldest running WoW client gets slot 1, the next gets slot 2, and so on. The labels come from your list. The Companion cannot verify which character you log in to. Close unrelated WoW clients first if they would take a slot.
-4. Check the names and positions, then choose **Apply layout**. Dragging a tile moves the character with its launch number. **Save** updates this squad. **Edit…** lets you change the team name and character list. Use **Save as…** for a separate copy.
+2. Click **Save as…** and name the squad. Choose a class for each launch number. The first five defaults are **Paladin**, **Priest**, **Mage**, **Warlock** and **Hunter**. All 13 classes are available and you can repeat a class.
+3. Select the squad and start WoW in that order. The oldest running WoW client gets slot 1, the next gets slot 2, and so on. The labels come from your choices. The Companion does not read your class from the game. Close unrelated WoW clients first if they would take a slot.
+4. Check the colored tiles, then choose **Apply layout**. Dragging a tile moves the client with its launch number. **Save** updates this layout. **Edit…** changes the squad name and classes.
+
+To make a duo from your five-client squad, select **2**, choose a layout, then use **Save as…** and choose the two classes in their own launch order. This leaves your five-client squad unchanged. If you tried the earlier preview with character names, open **Edit…** once per saved squad to choose classes for the existing layout.
 
 The planner remembers your last selection. While a squad stays active, closing one client leaves its slot open and preserves the others. A newly started replacement fills the first gap. Switching squads or reopening the Companion matches the currently running clients from the beginning. Additional clients remain unassigned. **Manual selection** returns to the individual window pickers.
 

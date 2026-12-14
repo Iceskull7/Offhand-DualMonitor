@@ -1919,7 +1919,7 @@ namespace Offhand.Companion
                 if(label.MaximumSize.Width!=width)label.MaximumSize=new Size(width,0);};
             if(label.Parent!=null)label.Parent.SizeChanged+=(s,e)=>fit();fit();
         }
-        internal static void StyleCombo(ComboBox combo, Func<object, bool, string> formatItem = null)
+        internal static void StyleCombo(ComboBox combo, Func<object, bool, string> formatItem = null, Func<Color> labelColor = null)
         {
             combo.BackColor=Field;combo.ForeColor=Text;combo.FlatStyle=FlatStyle.Flat;combo.DrawMode=DrawMode.OwnerDrawFixed;
             Action height=()=>combo.ItemHeight=Math.Max(20,combo.Font.Height+6);height();combo.FontChanged+=(s,e)=>height();
@@ -1933,7 +1933,9 @@ namespace Offhand.Companion
                     object item=combo.Items[e.Index];
                     text=formatItem!=null?formatItem(item,inEdit):combo.GetItemText(item);
                 }
-                TextRenderer.DrawText(e.Graphics,text,combo.Font,Rectangle.Inflate(e.Bounds,-5,0),combo.Enabled?Text:Muted,
+                Color color = labelColor == null ? Color.Empty : labelColor();
+                if (color.IsEmpty) color = combo.Enabled ? Text : Muted;
+                TextRenderer.DrawText(e.Graphics,text,combo.Font,Rectangle.Inflate(e.Bounds,-5,0),color,
                     TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
                 if((e.State&DrawItemState.Focus)!=0)e.DrawFocusRectangle();
             };
@@ -9502,9 +9504,9 @@ namespace Offhand.Companion
                 if (whatsNew)
                 {
                     AppendHelpSection(guide, sectionFont, "Save squads in launch order",
-                        "In Multibox, choose the client count and layout. Choose Save as… and enter the squad name and each character in the order you start WoW. You can set this up before opening the game.",
-                        "Select a squad to match running windows by start time. The first client takes slot 1. Drag the tiles to move characters without changing launch order. Save updates this layout, and Edit… changes the names.",
-                        "The Companion uses the order you chose. It cannot verify which character you log in to. Check the preview before applying the layout.");
+                        "In Multibox, choose the client count and layout. Choose Save as… and name the squad. Choose a class for each client in the order you start WoW. You can set this up before opening the game.",
+                        "Select a squad to match running windows by start time. The first client takes slot 1. Drag the class-colored tiles to move clients without changing launch order. Save updates this layout, and Edit… changes the squad name and classes.",
+                        "The Companion uses the order you chose. It does not read your class from the game. Check the preview before applying the layout.");
                     AppendHelpSection(guide, sectionFont, "Choose and arrange your WoW clients",
                         "Open Multibox and choose your client count. Center + sides places your main client between two stacks. Main + strip puts the other clients below it. Pick 16:9, 4:3 or Fill available space.",
                         "Drag a window to move it, drag a corner to resize it, or drop it in the center of another window to exchange positions. Edges snap together. Select Remove Title Bars for an exact game area, then choose Apply layout.",

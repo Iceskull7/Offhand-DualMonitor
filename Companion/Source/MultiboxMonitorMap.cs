@@ -14,6 +14,7 @@ namespace Offhand.Companion
             internal int MonitorIndex;
             internal Rectangle Bounds;
             internal string Label;
+            internal Color ClassColor;
             internal bool IsOffhand;
         }
 
@@ -119,7 +120,7 @@ namespace Offhand.Companion
             for (int i = 0; i < slots.Count; i++) {
                 Slot a = slots[i], b = next[i];
                 if (a == null || b == null || a.Number != b.Number || a.MonitorIndex != b.MonitorIndex
-                    || a.IsOffhand != b.IsOffhand || a.Bounds != b.Bounds || a.Label != b.Label) return false;
+                    || a.ClassColor != b.ClassColor || a.IsOffhand != b.IsOffhand || a.Bounds != b.Bounds || a.Label != b.Label) return false;
             }
             return true;
         }
@@ -313,7 +314,9 @@ namespace Offhand.Companion
         {
             Rectangle box = item.Area;
             bool selected = !item.Reserved && item.Slot.Number == selectedNumber;
-            Color accent = item.Reserved ? gold : SlotColor(item.Slot.Number);
+            Color accent = !item.Slot.ClassColor.IsEmpty ? item.Slot.ClassColor :
+                item.Reserved ? gold : SlotColor(item.Slot.Number);
+            Color titleColor = item.Slot.ClassColor.IsEmpty ? ForeColor : SquadClasses.TextColor(accent);
             int opacity = selected ? 196 : 255;
             using (var fill = new LinearGradientBrush(box, Color.FromArgb(opacity, 43, 56, 80),
                 Color.FromArgb(opacity, 21, 28, 43), 90f))
@@ -327,7 +330,7 @@ namespace Offhand.Companion
             if (box.Width < 6 || box.Height < 6) return;
             var centered = TextFlags | TextFormatFlags.HorizontalCenter;
             if (item.Reserved) {
-                TextRenderer.DrawText(graphics, item.Title.Length == 0 ? "Offhand" : item.Title, bold, box, gold, centered);
+                TextRenderer.DrawText(graphics, item.Title.Length == 0 ? "Offhand" : item.Title, bold, box, SquadClasses.TextColor(accent), centered);
                 return;
             }
             int corner = CornerSize(box);
@@ -350,7 +353,7 @@ namespace Offhand.Companion
             if (diameter < Font.Height + 4) {
                 if (detail) {
                     var caption = new Rectangle(box.Left + 2, box.Top + box.Height / 2, box.Width - 4, Font.Height + 2);
-                    TextRenderer.DrawText(graphics, item.Title, Font, caption, ForeColor, centered);
+                    TextRenderer.DrawText(graphics, item.Title, Font, caption, titleColor, centered);
                     box.Height /= 2;
                     box.Y += 2;
                 }
@@ -372,7 +375,7 @@ namespace Offhand.Companion
                 TextRenderer.DrawText(graphics, number, numeral, badge, accent, centered);
             if (detail) {
                 var label = new Rectangle(box.Left + 2, badge.Bottom + 3, box.Width - 4, Font.Height + 1);
-                TextRenderer.DrawText(graphics, item.Title, bold, label, ForeColor, centered);
+                TextRenderer.DrawText(graphics, item.Title, bold, label, titleColor, centered);
             }
             if (dimensions) {
                 var label = new Rectangle(box.Left + 2, badge.Bottom + textHeight - Font.Height, box.Width - 4, Font.Height);

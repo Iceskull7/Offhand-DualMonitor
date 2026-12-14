@@ -88,7 +88,7 @@ namespace Offhand.Companion
             plannerSpanPicker = PlannerCombo("Offhand client");
             plannerMainPicker = PlannerCombo("Offhand main display");
             plannerWorkspacePicker = PlannerCombo("Offhand workspace display");
-            CompanionUi.StyleCombo(plannerSpanPicker);
+            CompanionUi.StyleCombo(plannerSpanPicker, null, () => SquadClasses.TextColor(SquadAccent(0)));
             plannerSpanPicker.DropDown += (sender, args) => FitCharacterDropDown(plannerSpanPicker);
             plannerSpanPicker.SelectionChangeCommitted += (sender, args) => {
                 if (SquadActive || squadLoading) return;
@@ -205,7 +205,7 @@ namespace Offhand.Companion
                 plannerSpanOwner = owner == null ? null : plannerClients.Find(owner.SameWindow);
                 if (SquadActive) {
                     spanPickerClients = null;
-                    string label = SquadCharacter(0) + (SquadSpanClient == null ? " · waiting" : " · running");
+                    string label = SquadLabel(0) + (SquadSpanClient == null ? " · waiting" : " · running");
                     if (plannerSpanPicker.Items.Count != 1 || !label.Equals(plannerSpanPicker.Items[0])) {
                         plannerSpanPicker.Items.Clear();
                         plannerSpanPicker.Items.Add(label);
