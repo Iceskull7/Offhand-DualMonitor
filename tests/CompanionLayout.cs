@@ -1389,6 +1389,159 @@ namespace Offhand.Companion
             Console.WriteLine("PASS: persisted full-monitor/work-area choices, independent title bars, and matching map and placement rectangles.");
         }
 
+        private static Point MapCenter(Rectangle area)
+        {
+            return new Point(area.Left + area.Width / 2, area.Top + area.Height / 2);
+        }
+
+        private static void MapMouse(MultiboxMonitorMap map, string method, Point position)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var args = new MouseEventArgs(MouseButtons.Left, 1, position.X, position.Y, 0);
+            typeof(MultiboxMonitorMap).GetMethod(method, flags).Invoke(map, new object[] { args });
+        }
+
+        private static void DragTile(MultiboxMonitorMap map, Point from, Point to)
+        {
+            MapMouse(map, "OnMouseDown", from);
+            MapMouse(map, "OnMouseMove", to);
+            MapMouse(map, "OnMouseUp", to);
+            if (map.Capture) throw new Exception("A drop left the monitor map holding mouse capture.");
+        }
+
+        private static void CheckFiveClientPlan(CompanionForm form, Control planner, Action savePreview)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var map = One<MultiboxMonitorMap>(planner, control => true);
+            var clients = new List<WoWClientWindow>();
+            foreach (string name in new[] { "Orion", "Lyra", "Vega", "Atlas", "Nova" }) {
+                int number = clients.Count + 1;
+                clients.Add(new WoWClientWindow(10000 + number, number, new IntPtr(500 + number), name, "Wow"));
+            }
+            var displays = new List<MonitorSelection.Display> {
+                PlannerDisplay(1, "Center", 0, 2560), PlannerDisplay(2, "Left", -2560, 2560),
+                PlannerDisplay(3, "Right", 2560, 2560), PlannerDisplay(4, "Upper", 320, 1920)
+            };
+            for (int i = 0; i < displays.Count; i++) {
+                var display = displays[i];
+                display.Bounds = new Rectangle(display.Bounds.X, i == 3 ? -1080 : 0, display.Bounds.Width, i == 3 ? 1080 : 1440);
+                display.WorkArea = Rectangle.FromLTRB(display.Bounds.Left, display.Bounds.Top, display.Bounds.Right, display.Bounds.Bottom - 48);
+            }
+            var selection = (WoWClientSelection)typeof(CompanionForm).GetField("clientSelection", flags).GetValue(form);
+            selection.Select(clients[0]);
+            var refreshPicker = typeof(CompanionForm).GetMethod("RefreshClientPicker", flags);
+            typeof(CompanionForm).GetField("knownClients", flags).SetValue(form, clients);
+            typeof(CompanionForm).GetField("uiDisplays", flags).SetValue(form, displays);
+            Action refresh = () => {
+                refreshPicker.Invoke(form, new object[] { clients, selection.Current, clients.Count != 0 });
+                LayoutAll(form);
+            };
+            var items = typeof(MultiboxMonitorMap).GetField("items", flags);
+            Func<List<MultiboxMonitorMap.MapItem>> scene = () => (List<MultiboxMonitorMap.MapItem>)items.GetValue(map);
+            Func<int, MultiboxMonitorMap.MapItem> tile = n => scene().Single(t => t.Slot != null && t.Slot.Number == n);
+            Func<int, ComboBox> client = n => One<ComboBox>(planner, c => c.AccessibleName == "Client for slot " + n);
+            Func<int, ComboBox> monitor = n => One<ComboBox>(planner, c => c.AccessibleName == "Monitor for slot " + n);
+            Action<string> click = name => One<Button>(planner, b => b.AccessibleName == name).PerformClick();
+            var ratio = One<ComboBox>(planner, c => c.AccessibleName == "Window ratio");
+            var center = One<ComboBox>(planner, c => c.AccessibleName == "Main monitor");
+            form.ClientSize = new Size(1540, 1000);
+            refresh();
+            click("Slot count 5");
+            for (int i = 1; i <= 5; i++) client(i).SelectedIndex = i;
+            center.SelectedIndex = 0;
+            ratio.SelectedIndex = 1;
+            click("CenterSides layout");
+            refresh();
+            var screens = scene().Where(t => t.Slot == null).ToList();
+            if (screens.Count != 4 || screens.Any(screen => !map.ClientRectangle.Contains(screen.Area)) ||
+                tile(1).Slot.Bounds != displays[0].Bounds || scene().Any(t => t.Slot != null && t.MonitorIndex == 3))
+                throw new Exception("The centered five-client preset must fit the whole desktop and leave the upper screen free.");
+            foreach (int side in new[] { 1, 2 }) {
+                var pair = scene().Where(t => t.Slot != null && t.MonitorIndex == side).Select(t => t.Slot.Bounds).OrderBy(r => r.Top).ToList();
+                if (pair.Count != 2 || pair[0].Bottom != pair[1].Top || pair[0].Top != 0 || pair[1].Bottom != 1440 ||
+                    pair.Any(r => r.Width != 1280 || (side == 1 ? r.Right != 0 : r.Left != 2560)))
+                    throw new Exception("16:9 satellites must stack flush against the center on both sides. Display " + (side + 1));
+            }
+            var upper = MapCenter(screens.Single(screen => screen.MonitorIndex == 3).Area);
+            var source = tile(4).Slot.Bounds;
+            var destination = tile(3).Slot.Bounds;
+            DragTile(map, MapCenter(tile(4).Area), MapCenter(tile(3).Area));
+            refresh();
+            if (tile(4).Slot.Bounds != destination || tile(3).Slot.Bounds != source || monitor(4).SelectedIndex != tile(4).MonitorIndex + 1 ||
+                monitor(3).SelectedIndex != tile(3).MonitorIndex + 1 || client(4).SelectedIndex != 4 || client(3).SelectedIndex != 3)
+                throw new Exception("Dragging client 4 onto client 3 failed to exchange their exact locations while keeping their names.");
+            Point start = MapCenter(tile(4).Area);
+            MapMouse(map, "OnMouseDown", start);
+            MapMouse(map, "OnMouseMove", upper);
+            typeof(MultiboxMonitorMap).GetMethod("OnKeyDown", flags).Invoke(map, new object[] { new KeyEventArgs(Keys.Escape) });
+            MapMouse(map, "OnMouseUp", upper);
+            if (map.Capture || tile(4).Slot.Bounds != destination) throw new Exception("Escape must cancel the pending cross-monitor move.");
+            DragTile(map, start, upper);
+            refresh();
+            var moved = tile(4);
+            if (moved.MonitorIndex != 3 || !displays[3].Bounds.Contains(moved.Slot.Bounds) || moved.Slot.Bounds.Size != destination.Size ||
+                monitor(4).SelectedIndex != 4 || tile(3).Slot.Bounds != source)
+                throw new Exception("Dropping onto the upper screen moved the wrong client, lost its size or shifted another slot.");
+            var corner = new Point(moved.Area.Right - 2, moved.Area.Bottom - 2);
+            DragTile(map, corner, MapCenter(moved.Area));
+            var resized = tile(4).Slot.Bounds;
+            if (resized.Location != moved.Slot.Bounds.Location || resized.Width >= destination.Width || resized.Height >= destination.Height ||
+                Math.Abs(resized.Width * 9 - resized.Height * 16) > 16)
+                throw new Exception("Corner resize lost the anchor or aspect ratio. Before " + moved.Slot.Bounds + ", after " + resized);
+
+            var small = tile(4).Area;
+            var upperScreen = screens.Single(screen => screen.MonitorIndex == 3).Area;
+            DragTile(map, MapCenter(small), new Point(upperScreen.Left + small.Width / 2 + 6, upper.Y));
+            if (tile(4).Slot.Bounds.Left != displays[3].Bounds.Left)
+                throw new Exception("A drop near the upper monitor's left edge must snap flush to that edge.");
+
+            click("CenterSides layout");
+            ratio.SelectedIndex = 0;
+            if (tile(4).Slot.Bounds.Width != 2560 || tile(4).Slot.Bounds.Height != 720)
+                throw new Exception("Fill should use the entire width of each side screen.");
+            click("MainStrip layout");
+            var strip = Enumerable.Range(2, 4).Select(n => tile(n).Slot.Bounds).OrderBy(r => r.Left).ToList();
+            if (tile(1).Slot.Bounds.Width != 2560 || strip.Any(r => r.Bottom != 1440 || r.Top != tile(1).Slot.Bounds.Bottom || r.Width != 640) ||
+                !strip.Select(r => r.Left).SequenceEqual(new[] { 0, 640, 1280, 1920 }))
+                throw new Exception("The single-monitor preset must fit four adjacent clients directly below the main window.");
+            ratio.SelectedIndex = 2;
+            if (Enumerable.Range(2, 4).Any(n => Math.Abs(tile(n).Slot.Bounds.Width * 3 - tile(n).Slot.Bounds.Height * 4) > 4))
+                throw new Exception("The 4:3 preset distorted a lower window.");
+            center.SelectedIndex = 1;
+            if (Enumerable.Range(1, 5).Any(n => tile(n).MonitorIndex != 1))
+                throw new Exception("The main-and-strip preset did not move onto the selected screen.");
+            center.SelectedIndex = 0;
+            ratio.SelectedIndex = 1;
+            click("CenterSides layout");
+            click("Select slot 1");
+            if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
+                CheckPlannerHover(planner, savePreview);
+            else savePreview();
+            // A different running client may have been selected for Offhand in Setup.
+            selection.Select(clients[2]);
+            refresh();
+            var offhand = One<CheckBox>(planner, c => c.AccessibleName == "Use Offhand span");
+            if (offhand.Checked) throw new Exception("Selecting a client must not implicitly enable a span.");
+            offhand.Checked = true;
+            One<ComboBox>(planner, c => c.AccessibleName == "Offhand main display").SelectedIndex = 1;
+            One<ComboBox>(planner, c => c.AccessibleName == "Offhand workspace display").SelectedIndex = 2;
+            refresh();
+            var reserved = scene().Where(t => t.Slot != null && t.Slot.IsOffhand).ToList();
+            if (!reserved.Select(t => t.MonitorIndex).OrderBy(n => n).SequenceEqual(new[] { 0, 1 }) ||
+                !clients[2].SameWindow(One<ComboBox>(planner, c => c.AccessibleName == "Offhand client").SelectedItem as WoWClientWindow) ||
+                client(1).SelectedIndex != 3 || client(3).SelectedIndex != 1 || client(1).Enabled || monitor(1).Enabled ||
+                scene().Any(t => t.Slot != null && !t.Slot.IsOffhand && t.MonitorIndex < 2))
+                throw new Exception("The Offhand planner must reserve both span displays and identify its main WoW client.");
+            var fourth = tile(4);
+            DragTile(map, MapCenter(fourth.Area), MapCenter(reserved[0].Area));
+            if (tile(4).Slot.Bounds != fourth.Slot.Bounds)
+                throw new Exception("The planner accepted a multibox drop onto the reserved Offhand span.");
+            offhand.Checked = false;
+            if (scene().Any(t => t.Slot != null && t.Slot.IsOffhand))
+                throw new Exception("Turning off a planned span must release the two displays.");
+            Console.WriteLine("PASS: 4 monitors, 5 clients, 2 presets, ratio, swap, move, snap, resize and Offhand reservations.");
+        }
+
         private static void CheckMultiboxPage()
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1444,7 +1597,7 @@ namespace Offhand.Companion
                     CharacterNames.Apply(roster, names);
                     type.GetField("knownClients", flags).SetValue(form, roster);
                     type.GetField("uiDisplays", flags).SetValue(form, displays);
-                    refreshPicker.Invoke(form, new object[] { roster, selection.Current });
+                    refreshPicker.Invoke(form, new object[] { roster, selection.Current, roster.Count != 0 });
                     LayoutAll(form);
                 };
                 type.GetField("remoteState", flags).SetValue(form, RemoteDesktop.State.Local);
@@ -1486,11 +1639,6 @@ namespace Offhand.Companion
                         bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
                     }
                 };
-                if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
-                    CheckPlannerHover(planner, savePreview);
-                else
-                    savePreview();
-
                 selection.Select(roster[1]);
                 var mainPicker = One<ComboBox>(form, box => box.AccessibleName == "WoW client");
                 Action<int, string> checkNames = (index, expected) => {
@@ -1522,12 +1670,12 @@ namespace Offhand.Companion
                 checkNames(1, "Lyra-Silvermoon");
                 if (!selection.Current.SameWindow(mainPicker.SelectedItem as WoWClientWindow) || monitor(2).SelectedIndex != 2)
                     throw new Exception("Updating the characters' names changed the selected main window or its monitor assignment.");
-                var mouseDown = typeof(MultiboxMonitorMap).GetMethod("OnMouseDown", flags);
                 var slotTwo = scene.Single(item => item.Slot != null && item.Slot.Number == 2).Area;
                 var displayThree = scene.Single(item => item.Slot == null && item.MonitorIndex == 2).Header;
-                foreach (var target in new[] { slotTwo, displayThree })
-                    mouseDown.Invoke(map, new object[] { new MouseEventArgs(MouseButtons.Left, 1,
-                        target.Left + target.Width / 2, target.Top + target.Height / 2, 0) });
+                foreach (var target in new[] { slotTwo, displayThree }) {
+                    MapMouse(map, "OnMouseDown", MapCenter(target));
+                    MapMouse(map, "OnMouseUp", MapCenter(target));
+                }
                 refresh();
                 if (!selection.Current.SameWindow(roster[1]) || client(2).SelectedIndex != 2 || monitor(2).SelectedIndex != 3 || !apply.Enabled)
                     throw new Exception("Selecting an unspanned Offhand client must preserve independent monitor assignments.");
@@ -1542,6 +1690,7 @@ namespace Offhand.Companion
                     throw new Exception("Unplugging a monitor must clear its target while preserving connected targets.");
 
                 CheckKeepLayoutPreference(planner);
+                CheckFiveClientPlan(form, planner, savePreview);
                 OpenAndCloseNameEditor(form, multiboxNames);
                 One<Button>(form, button => button.AccessibleName == "Setup tab").PerformClick();
                 Application.DoEvents();

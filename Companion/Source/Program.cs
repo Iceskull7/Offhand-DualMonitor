@@ -87,7 +87,7 @@ namespace Offhand.Companion
 {
     internal static class CompanionVersion
     {
-        internal const string Product = "1.0.0";
+        internal const string Product = "1.1.0";
         internal const string File = Product + ".0";
 
         // Installed Offhand addons compare this upstream writer version against their TOC minimum.
@@ -8983,7 +8983,7 @@ namespace Offhand.Companion
                 tab.AccessibleName = tab == setupTab ? "Setup tab" : tab == advancedTab ? "Advanced tab" : "Multibox tab";
                 tab.AccessibleDescription = (selected ? "Selected. " : "") + (tab == advancedTab
                     ? "Workspace layouts, profiles, automatic spanning, diagnostics and activity log. " + (custom ? "Custom layout saved." : "")
-                    : tab == multiboxTab ? "Plan slots across monitors and assign game windows."
+                    : tab == multiboxTab ? "Arrange WoW clients, assign Offhand and edit window positions on the monitor map."
                     : "Display selection and setup guidance. Switching tabs does not change your saved layout.");
             }
         }
@@ -9491,14 +9491,15 @@ namespace Offhand.Companion
                 if (whatsNew)
                 {
                     AppendHelpSection(guide, sectionFont, "Choose and arrange your WoW clients",
-                        "On Setup, select the client you want Offhand to span. Open Multibox to assign running clients to slots and monitors. Preview their positions on the map, then choose Apply layout.",
-                        "Use Character names to label clients that share a window title. Remove Title Bars gives each game its whole slot. Use full monitor (cover taskbar) includes the area reserved by Windows.");
+                        "Open Multibox and choose your client count. Center + sides places your main client between two stacks. Main + strip puts the other clients below it. Pick 16:9, 4:3 or Fill available space.",
+                        "Drag a window to move it, drag a corner to resize it, or drop it in the center of another window to exchange positions. Edges snap together. Select Remove Title Bars for an exact game area, then choose Apply layout.",
+                        "Use Offhand span reserves slot 1 and the selected screens. Choose Span Offhand for that client and Apply layout for the others.");
                     AppendHelpSection(guide, sectionFont, "Activate windows by hovering",
                         "Enable Hover to activate windows to switch the active window when the pointer rests over it. The delay and bring-to-front controls change this Windows desktop setting for all applications.");
                     AppendHelpSection(guide, sectionFont, "Keep or restore window positions",
                         "By default, Exit Companion restores the arranged windows. Select Keep layout after Exit Companion to leave them in place. Reopen Multibox and choose Restore windows while those WoW clients are still running.");
                     AppendHelpSection(guide, sectionFont, "Companion updates",
-                        "This fork starts its own release series at 1.0.0. Check for Updates looks for Companion releases published by Iceskull7. The Offhand addon keeps its own version and can be updated separately.");
+                        "Check for Updates looks for Companion releases published by Iceskull7. The Offhand addon keeps its own version and can be updated separately.");
                 }
                 else if (displayTroubleshooting)
                 {

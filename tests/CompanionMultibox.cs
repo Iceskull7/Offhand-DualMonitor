@@ -47,6 +47,92 @@ namespace Offhand.Companion
             Console.WriteLine("PASS: 39 monitor layouts, negative coordinates, pixel remainders, undersized layout and missing target.");
         }
 
+        private static void PresetChecks()
+        {
+            var main = new Rectangle(0, 0, 2560, 1440);
+            var screens = new[] {
+                new Rectangle(2560, 0, 2560, 1440),
+                new Rectangle(312, -1080, 1920, 1080),
+                main,
+                new Rectangle(-2560, 0, 2560, 1440)
+            };
+            var wings = MultiboxGeometry.Preset(screens, 2, 5, PlannerPreset.CenterSides, PlannerFit.Wide);
+            Check(wings[0] == main && wings[1] == new Rectangle(-1280, 0, 1280, 720) &&
+                wings[2] == new Rectangle(-1280, 720, 1280, 720) &&
+                wings[3] == new Rectangle(2560, 0, 1280, 720) &&
+                wings[4] == new Rectangle(2560, 720, 1280, 720), "Side stacks must meet the center client's edges.");
+
+            var strip = MultiboxGeometry.Preset(screens, 2, 5, PlannerPreset.MainStrip, PlannerFit.Classic);
+            for (int i = 1; i < strip.Length; i++)
+                Check(strip[i] == new Rectangle((i - 1) * 640, 960, 640, 480) && strip[0].Bottom == strip[i].Top,
+                    "The 4:3 bottom row must meet the main window and its neighbors.");
+            // Deliberate one-pixel remainders, mixed heights and a taskbar on the left monitor.
+            screens[0] = new Rectangle(2560, -117, 1081, 1919);
+            screens[2] = new Rectangle(0, 0, 2559, 1393);
+            screens[3] = new Rectangle(-2491, 0, 2491, 1391);
+            foreach (PlannerPreset preset in Enum.GetValues(typeof(PlannerPreset)))
+            foreach (PlannerFit fit in Enum.GetValues(typeof(PlannerFit)))
+            for (int count = 1; count <= 10; count++)
+            {
+                var tiles = MultiboxGeometry.Preset(screens, 2, count, preset, fit);
+                Check(tiles.Length == count && screens[2].Contains(tiles[0]), "Wrong primary or client count.");
+                long covered = 0;
+                for (int i = 0; i < count; ++i)
+                {
+                    var tile = tiles[i];
+                    Check(tile.Width > 0 && tile.Height > 0 && Array.Exists(screens, display => display.Contains(tile))
+                        && !screens[1].IntersectsWith(tile), "A preset used the overhead monitor or left desktop bounds.");
+                    for (int j = 0; j < i; ++j) Check(!tiles[j].IntersectsWith(tile), "Preset windows overlap.");
+                    if (fit != PlannerFit.Fill)
+                        Check(Math.Abs(tile.Height - tile.Width / (fit == PlannerFit.Wide ? 16.0 / 9 : 4.0 / 3)) <= 0.51,
+                            "Aspect fit lost precision.");
+                    covered += (long)tile.Width * tile.Height;
+                }
+                long expected = screens[2].Width * screens[2].Height;
+                if (preset == PlannerPreset.CenterSides && count >= 2) expected += screens[3].Width * screens[3].Height;
+                if (preset == PlannerPreset.CenterSides && count >= 3) expected += screens[0].Width * screens[0].Height;
+                Check(fit != PlannerFit.Fill || expected == covered, "Fill left a gap in an odd-sized monitor.");
+            }
+            screens[3] = Rectangle.Empty;
+            var singleSide = MultiboxGeometry.Preset(screens, 2, 5, PlannerPreset.CenterSides, PlannerFit.Fill);
+            for (int i = 1; i < singleSide.Length; ++i) Check(screens[0].Contains(singleSide[i]), "Used a reserved display.");
+            screens[0] = Rectangle.Empty;
+            var single = MultiboxGeometry.Preset(screens, 2, 5, PlannerPreset.CenterSides, PlannerFit.Fill);
+            Check(Array.TrueForAll(single, tile => screens[2].Contains(tile)), "One screen should fall back to a bottom row.");
+            Console.WriteLine("PASS: 60 centered and bottom-strip presets, locked ratios, odd dimensions, one-sided and reserved displays.");
+        }
+
+        private static void SnapChecks()
+        {
+            var area = new Rectangle(-2560, -200, 2560, 1440);
+            var neighbor = new Rectangle(-1280, -200, 1280, 720);
+            var others = new[] { neighbor };
+            var moved = MultiboxGeometry.Move(new Rectangle(-1924, -197, 640, 360), area, others, 5, PlannerFit.Wide);
+            Check(moved.Right == neighbor.Left && moved.Top == area.Top && moved.Size == new Size(640, 360),
+                "A nearby move should join the adjacent slot and snap to the monitor.");
+            var loose = new Rectangle(-1926, -194, 640, 360);
+            Check(MultiboxGeometry.Move(loose, area, others, 5, PlannerFit.Wide) == loose, "Distant movement snapped.");
+            var odd = MultiboxGeometry.Fit(new Rectangle(-2120, -180, 1919, 1273), PlannerFit.Wide);
+            Check(MultiboxGeometry.Move(odd, area, others, 0, PlannerFit.Wide) == odd,
+                "Repeated aspect fitting shrank an odd-width tile by a pixel.");
+            var oversized = MultiboxGeometry.Move(new Rectangle(0, 0, 3840, 2160), area, others, 5, PlannerFit.Wide);
+            Check(oversized == area, "Moving to a smaller display left the usable area.");
+            foreach (bool left in new[] { true, false })
+            foreach (bool top in new[] { true, false })
+            foreach (PlannerFit fit in Enum.GetValues(typeof(PlannerFit)))
+            {
+                int height = fit == PlannerFit.Classic ? 480 : 360;
+                int x = left ? -640 : -1920;
+                int y = top ? 520 + height : 520 - height;
+                var proposal = new Rectangle(left ? x - 636 : x, top ? y - height + 2 : y, 636, height - 2);
+                var tile = MultiboxGeometry.Resize(proposal, area, others, 5, fit, left, top);
+                Check((left ? tile.Right : tile.Left) == x && (top ? tile.Bottom : tile.Top) == y &&
+                    (left ? tile.Left : tile.Right) == neighbor.Left && (top ? tile.Top : tile.Bottom) == neighbor.Bottom,
+                    "Resizing must fix the opposite corner and snap both dragged edges.");
+            }
+            Console.WriteLine("PASS: move tolerance, smaller destinations and all four resize handles with each aspect mode.");
+        }
+
         private static void FullMonitorChecks()
         {
             var displays = new[] {
@@ -485,6 +571,8 @@ namespace Offhand.Companion
                 return;
             }
             LayoutChecks();
+            PresetChecks();
+            SnapChecks();
             FullMonitorChecks();
             MapChecks();
             HoverChecks();

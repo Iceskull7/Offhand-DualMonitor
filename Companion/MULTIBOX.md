@@ -1,18 +1,28 @@
 # Offhand Multibox Companion
 
-The Iceskull7 fork of the Windows Companion has its own version numbers starting at **1.0.0**. If you used a `multibox-*` release, the new build reads your existing Companion settings. The dashboard header shows the Companion version alongside the detected addon version.
+The Windows Companion now puts Offhand and the Multibox planner on one page. This release incorporates the upstream Beta 50 changes and uses the Companion Beta 7 addon interface.
 
-Download the portable ZIP and `checksums-sha256.txt` from the same release. In PowerShell, run `Get-FileHash -Algorithm SHA256 <zip-file>` and compare the result with the checksum. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
+Download the portable ZIP and `checksums-sha256.txt` from the same release. Compare the output of `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell with the checksum. Exit the old Companion from the tray, extract the ZIP and open `Offhand.exe`. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
 
-1. Exit any running Offhand Companion from its tray menu. Extract the ZIP and start `Offhand.exe`.
-2. Start your WoW clients in windowed mode. **Setup** and **Multibox** show names from window titles such as `WoW - Amnesia-Heals`. If the clients have identical titles, open **Character names**, choose **Pick in WoW**, then activate the game window you want to name. Select a character and realm from the list or type a name, then save. The list comes from that installation's local character folders.
-3. In **Multibox**, choose the number of slots. For three clients on three screens, choose **3**, then assign a character and monitor to each numbered slot. The map shows the same names as the client picker.
-4. To put several clients on one monitor, assign their slots to that monitor and pick a layout. Select **Remove Title Bars** if you want borderless windows, then choose **Apply layout**. **Restore windows** returns the windows to their previous positions and framing.
-5. Turn on **Hover to activate windows** to start with a **30 ms** delay, as in WoWBoxer. Move the slider to change the delay. **Bring window to front when activated** also raises the focused window, which matters when clients overlap. These settings apply across Windows.
+## Arrange your clients
 
-A manually assigned name belongs to that running WoW window. You can restart the Companion while the game stays open. If you switch characters in a window whose title stays the same, update its name in **Character names**. A newly launched WoW client needs its own assignment.
+1. Start WoW in windowed mode. Open **Multibox**, choose the total number of clients and assign each running window under **Clients & monitors**.
+2. Select your **Main monitor**. With five clients, **Center + sides** puts slot 1 in the middle and stacks two windows on each side, aligned toward the center. A display above the main screen stays free. **Main + strip** puts one large window above four smaller ones on the chosen screen. **Grid**, **Rows** and **Columns** divide each monitor according to your assignments.
+3. Choose **16:9** or **4:3** to keep a fixed window shape. **Fill available space** uses the entire tile. For a 2560 × 1440 side monitor, a pair of 16:9 windows measures 1280 × 720 each. With Fill, each gets 2560 × 720. Select **Remove Title Bars** to give the game the exact area shown. WoW's UI scale and addon settings also affect which elements fit.
+4. Drag a numbered window onto free space to move it, or drag a corner to resize it. Edges snap to nearby windows and display boundaries. Drop window 4 in the center of window 3 to exchange their positions. Press **Esc** during a drag to cancel. Choose a preset again to reset manual positions.
+5. Review the map and select **Apply layout** to move the assigned windows. **Restore windows** returns them to their original placement and framing.
 
-For an Offhand client spanning two screens and another client on a third screen, assign only the separate client to a Multibox slot on that third screen. Select **Use full monitor (cover taskbar)** and **Remove Title Bars**, then **Apply layout**. A single borderless window uses the third screen's entire pixel area, including the strip Windows normally reserves for the taskbar. Clear **Use full monitor (cover taskbar)** and reapply to leave that strip free. WoW's UI scale and addon scale still determine the size of the quest tracker.
+When titles match, open **Character names**, choose **Pick in WoW**, then activate the game window you want to name. Choose a character and realm from its local folders or type a name. A manual name follows that running window across Companion restarts. Update it when switching characters in a window whose title stays the same.
+
+## Combine Offhand and Multibox
+
+Enable **Use Offhand span** to reserve slot 1. Choose the client, the **Mainhand** game display and the **Offhand** workspace display. Select **Span Offhand** and follow the reload prompt in WoW. The map reserves those screens. Use **Apply layout** for the other clients. Choose **Restore Offhand** to release an active span before changing its displays.
+
+For one client across the left and center monitors and a second client on the right, choose **2** clients. Set Mainhand to the center screen and Offhand to the left screen. Give slot 2 the right screen and choose **Fill available space**, **Use full monitor (cover taskbar)** and **Remove Title Bars**.
+
+## Mouse focus and exit
+
+**Hover to activate windows** starts with a **30 ms** delay. The slider changes it. **Bring window to front when activated** also raises the focused window when clients overlap. These settings apply across Windows.
 
 When switching from WoWBoxer, close it first, then enable hover in the Companion and match WoWBoxer's **Bring window to front when activated** setting. Depending on its exit preferences, WoWBoxer can turn off Windows hover activation or restore earlier values when it closes.
 
@@ -24,7 +34,7 @@ If clicks miss visible WoW buttons with **Remove Title Bars** on, apply the layo
 
 To check a client that still misses clicks, select **Check hover focus**. Move the pointer over the affected WoW button and leave it there for five seconds without clicking. The result in the Multibox tab and the Companion log shows which WoW window was under the pointer, which had foreground focus and the Windows hover settings at the time. If both entries show the expected client, compare the same in-game button with **Remove Title Bars** off and the layout applied again.
 
-Use **Setup** for Offhand spanning and **Advanced** for the original workspace options. To include a currently spanned client in a Multibox layout, first use **Restore Window** in Setup.
+You can also configure a single span in **Setup**. **Advanced** offers custom workspaces and named display plans.
 
 Choose **Check for Updates** to look for a newer stable Companion from this fork. If one is available, you can open its release page to download it.
 

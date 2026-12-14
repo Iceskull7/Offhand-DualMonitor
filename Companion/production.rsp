@@ -3,6 +3,8 @@ Source/LayoutDocument.cs
 Source/WorkspaceLayoutService.cs
 Source/FlexibleWorkspaceEditor.cs
 Source/MultiboxDashboard.cs
+Source/MultiboxGeometry.cs
+Source/MultiboxSpan.cs
 Source/MultiboxMonitorMap.cs
 Source/MultiboxWindows.cs
 Source/MultiboxSession.cs

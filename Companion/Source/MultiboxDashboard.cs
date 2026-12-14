@@ -17,6 +17,8 @@ namespace Offhand.Companion
         private sealed class PlannerSlot
         {
             internal WoWClientWindow Client;
+            internal int Order;
+            internal Rectangle? Manual;
             internal MonitorSelection.Display Monitor;
             internal Button Badge;
             internal ComboBox ClientPicker, MonitorPicker;
@@ -28,6 +30,10 @@ namespace Offhand.Companion
         private List<MonitorSelection.Display> plannerDisplays = new List<MonitorSelection.Display>();
         private bool plannerSyncing, plannerInitialized;
         private int plannerSelected;
+        private PlannerPreset? plannerPreset;
+        private MonitorSelection.Display plannerMain;
+        private ComboBox plannerCenter, plannerRatio;
+        private bool ratioChosen, plannerCustom;
         private MultiboxLayout plannerLayout = MultiboxLayout.Grid;
         private readonly Button[] countButtons = new Button[10];
         private readonly List<PlannerPresetButton> presetButtons = new List<PlannerPresetButton>();
@@ -59,7 +65,7 @@ namespace Offhand.Companion
             prePlannerBounds = Bounds;
             Rectangle work = Screen.FromControl(this).WorkingArea;
             float scale = btnSpanNow.Height / (float)DashboardActionHeight;
-            int width = Math.Min(work.Width, Math.Max(Width, (int)Math.Round(1280 * scale)));
+            int width = Math.Min(work.Width, Math.Max(Width, (int)Math.Round(1480 * scale)));
             int left = Math.Max(work.Left, Math.Min(work.Right - width, Left + (Width - width) / 2));
             SetBounds(left, Top, width, Height);
         }
@@ -98,107 +104,163 @@ namespace Offhand.Companion
 
         private sealed class PlannerPresetButton : Button
         {
-            internal MultiboxLayout LayoutMode;
+            internal readonly string Mode;
             internal bool Chosen;
+            private readonly string caption;
 
-            internal PlannerPresetButton(MultiboxLayout mode)
+            internal PlannerPresetButton(string mode, string caption)
             {
-                LayoutMode = mode;
+                Mode = mode;
+                this.caption = caption;
                 AccessibleName = mode + " layout";
                 AccessibleRole = AccessibleRole.RadioButton;
                 FlatStyle = FlatStyle.Flat;
                 Dock = DockStyle.Fill;
                 BackColor = PlannerField;
                 Cursor = Cursors.Hand;
+                Margin = new Padding(2);
             }
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 base.OnPaint(e);
                 int labelHeight = Font.Height + 4;
-                int scale = Math.Max(1, Height / 52);
-                var shape = new Rectangle(Width / 4, 6 * scale, Width / 2, Math.Max(4, Height - labelHeight - 12 * scale));
-                int cols = LayoutMode == MultiboxLayout.Rows ? 1 : 2;
-                int rows = LayoutMode == MultiboxLayout.Columns ? 1 : 2;
+                int height = Math.Max(4, Height - labelHeight - 10);
+                int width = Math.Min(Width - 10, height * 3);
+                if (width <= 0) return;
+                int left = (Width - width) / 2;
                 using (var fill = new SolidBrush(Chosen ? PlannerGold : PlannerMuted)) {
-                    for (int r = 0; r < rows; r++)
-                        for (int c = 0; c < cols; c++) {
-                            int x = shape.Width * c / cols, y = shape.Height * r / rows;
-                            e.Graphics.FillRectangle(fill, shape.Left + x, shape.Top + y,
-                                Math.Max(1, shape.Width * (c + 1) / cols - x - 2 * scale),
-                                Math.Max(1, shape.Height * (r + 1) / rows - y - 2 * scale));
+                    Action<int, int, int, int> tile = (x, y, w, h) =>
+                        e.Graphics.FillRectangle(fill, left + x, y + 5, Math.Max(1, w - 2), Math.Max(1, h - 2));
+                    if (Mode == "CenterSides") {
+                        tile(width / 4, 0, width / 2, height);
+                        for (int i = 0; i < 2; i++) {
+                            tile(0, i * height / 2, width / 4, height / 2);
+                            tile(width * 3 / 4, i * height / 2, width / 4, height / 2);
                         }
+                    } else if (Mode == "MainStrip") {
+                        tile(0, 0, width, height * 2 / 3);
+                        for (int i = 0; i < 4; i++) tile(width * i / 4, height * 2 / 3, width / 4, height / 3);
+                    } else {
+                        int columns = Mode == "Rows" ? 1 : 2;
+                        int rows = Mode == "Columns" ? 1 : 2;
+                        for (int r = 0; r < rows; r++)
+                            for (int c = 0; c < columns; c++)
+                                tile(width * c / columns, height * r / rows, width / columns, height / rows);
+                    }
                 }
-                TextRenderer.DrawText(e.Graphics, LayoutMode.ToString(), Font, new Rectangle(0, Height - labelHeight - 2, Width, labelHeight),
-                    Chosen ? PlannerGold : PlannerText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(e.Graphics, caption, Font, new Rectangle(0, Height - labelHeight - 2, Width, labelHeight),
+                    Chosen ? PlannerGold : PlannerText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             }
+        }
+
+        private static TableLayoutPanel PlannerColumns(params float[] widths)
+        {
+            var row = PlannerTable();
+            row.ColumnCount = widths.Length;
+            foreach (float width in widths) row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
+            if (widths.Length > 1) {
+                row.RowCount = 1;
+                row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            }
+            return row;
         }
 
         private TableLayoutPanel CreateMultiboxPanel()
         {
-            var panel = PlannerTable();
+            var panel = PlannerColumns(100);
             panel.AccessibleName = "Multibox window layouts";
-            var settings = PlannerCard("How many clients?");
-            var counts = PlannerTable();
-            counts.ColumnCount = 5;
-            counts.RowCount = 2;
-            for (int i = 0; i < 5; i++) counts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
-            for (int i = 0; i < 2; i++) counts.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var settings = PlannerColumns(43, 30, 27);
+            settings.BackColor = PlannerNavy;
+            settings.Padding = new Padding(10, 5, 10, 4);
+            var counts = PlannerColumns(10,10,10,10,10,10,10,10,10,10);
             for (int i = 0; i < countButtons.Length; i++) {
                 int count = i + 1;
-                var button = CreateButton(count.ToString(), 0, 0, 32, 30, PlannerField, PlannerText, PlannerLine);
+                var button = CreateButton(count.ToString(), 0, 0, 32, 27, PlannerField, PlannerText, PlannerLine);
                 button.Dock = DockStyle.Top;
                 button.Margin = new Padding(1);
                 button.AccessibleName = "Slot count " + count;
                 button.Click += (sender, args) => SetPlannerCount(count);
                 countButtons[i] = button;
-                counts.Controls.Add(button, i % 5, i / 5);
+                counts.Controls.Add(button, i, 0);
             }
-            PlannerAdd(settings, counts);
-            var presetHeading = PlannerLabel("Pick a layout", true);
-            presetHeading.Margin = new Padding(0, 15, 0, 8);
-            PlannerAdd(settings, presetHeading);
-            var presets = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, Dock = DockStyle.Top, Height = 54, Margin = Padding.Empty };
-            foreach (MultiboxLayout mode in Enum.GetValues(typeof(MultiboxLayout))) {
-                var button = new PlannerPresetButton(mode);
-                button.Margin = new Padding(1);
-                presets.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
-                button.Click += (sender, args) => { plannerLayout = button.LayoutMode; UpdatePlannerView(); };
+            var countField = PlannerColumns(100);
+            var monitorField = PlannerColumns(100);
+            var ratioField = PlannerColumns(100);
+            countField.Margin = monitorField.Margin = new Padding(0, 0, 10, 0);
+            PlannerAdd(countField, PlannerLabel("Clients", true));
+            PlannerAdd(countField, counts);
+            plannerCenter = PlannerCombo("Main monitor");
+            plannerRatio = PlannerCombo("Window ratio");
+            CompanionUi.StyleCombo(plannerCenter);
+            CompanionUi.StyleCombo(plannerRatio);
+            plannerRatio.Items.AddRange(new[] { "Fill available space", "16:9  ·  Widescreen", "4:3  ·  Classic" });
+            plannerRatio.SelectedIndex = 0;
+            plannerCenter.SelectedIndexChanged += (sender, args) => {
+                if (plannerSyncing || plannerCenter.SelectedIndex < 0) return;
+                plannerMain = plannerDisplays[plannerCenter.SelectedIndex];
+                SelectPlannerLayout(plannerPreset.HasValue ? plannerPreset.ToString() : "CenterSides");
+            };
+            plannerRatio.SelectedIndexChanged += (sender, args) => {
+                if (plannerSyncing) return;
+                ratioChosen = true;
+                RefreshPresetPositions();
+                UpdatePlannerView();
+            };
+            PlannerAdd(monitorField, PlannerLabel("Main monitor", true));
+            PlannerAdd(monitorField, plannerCenter);
+            PlannerAdd(ratioField, PlannerLabel("Window ratio", true));
+            PlannerAdd(ratioField, plannerRatio);
+            settings.Controls.Add(countField, 0, 0);
+            settings.Controls.Add(monitorField, 1, 0);
+            settings.Controls.Add(ratioField, 2, 0);
+            PlannerAdd(panel, settings);
+
+            var presets = PlannerColumns(24, 24, 18, 17, 17);
+            presets.AutoSize = false;
+            presets.Height = 54;
+            presets.Padding = new Padding(9, 0, 9, 0);
+            presets.BackColor = PlannerNavy;
+            presets.RowStyles[0] = new RowStyle(SizeType.Percent, 100);
+            foreach (var button in new[] {
+                new PlannerPresetButton("CenterSides", "Center + sides"),
+                new PlannerPresetButton("MainStrip", "Main + strip"),
+                new PlannerPresetButton("Grid", "Grid"),
+                new PlannerPresetButton("Rows", "Rows"),
+                new PlannerPresetButton("Columns", "Columns") }) {
+                var choice = button;
+                button.Click += (sender, args) => SelectPlannerLayout(choice.Mode);
                 presets.Controls.Add(button, presetButtons.Count, 0);
                 presetButtons.Add(button);
             }
-            PlannerAdd(settings, presets);
+            PlannerAdd(panel, presets);
 
-            var screens = PlannerCard("Your screens");
-            monitorMap = new MultiboxMonitorMap { Dock = DockStyle.Top, Height = 215, Margin = Padding.Empty };
+            monitorMap = new MultiboxMonitorMap { Dock = DockStyle.Top, Height = 300, Margin = Padding.Empty };
             monitorMap.SlotSelected += number => {
                 if (number >= 1 && number <= plannerSlots.Count) { plannerSelected = number - 1; UpdatePlannerView(); }
             };
             monitorMap.MonitorSelected += monitor => {
-                if (plannerSelected >= plannerSlots.Count || monitor < 0 || monitor >= plannerDisplays.Count) return;
+                if (plannerSelected >= plannerSlots.Count || monitor < 0 || monitor >= plannerDisplays.Count ||
+                    PlannerSpanDisplays().Contains(monitor) || IsSpanSlot(plannerSlots[plannerSelected])) return;
                 plannerSlots[plannerSelected].MonitorPicker.SelectedIndex = monitor + 1;
             };
-            PlannerAdd(screens, monitorMap);
-            PlannerAdd(screens, PlannerLabel("Select a numbered slot, then click a monitor heading to move it.", false));
-            string savedFullMonitor;
-            appSettings.TryGetValue(FullMonitorKey, out savedFullMonitor);
-            multiboxFullMonitor = new CheckBox { Text = "Use full monitor (cover taskbar)", AutoSize = true,
-                Checked = !string.Equals(savedFullMonitor, bool.FalseString, StringComparison.OrdinalIgnoreCase),
-                ForeColor = PlannerText, Margin = new Padding(0, 7, 0, 2) };
-            multiboxFullMonitor.AccessibleDescription = "Clear to reserve the taskbar area on each monitor.";
-            multiboxFullMonitor.CheckedChanged += (sender, args) => {
-                appSettings[FullMonitorKey] = multiboxFullMonitor.Checked.ToString();
-                SaveConfig();
-                UpdatePlannerView();
-            };
-            PlannerAdd(screens, multiboxFullMonitor);
-            PlannerAdd(screens, PlannerLabel("A single borderless window can cover the taskbar. Framed and tiled windows use the selected area.", false));
+            monitorMap.SlotsSwapped += SwapPlannerSlots;
+            monitorMap.SlotMoved += MovePlannerSlot;
+            PlannerAdd(panel, monitorMap);
+            var mapBar = PlannerColumns(62, 38);
+            mapBar.Padding = new Padding(10, 4, 10, 3);
+            mapBar.BackColor = PlannerNavy;
+            mapBar.Controls.Add(PlannerLabel("Drag to move · Drop in the center to swap · Drag corners to resize", false), 0, 0);
             plannerSlotSize = PlannerLabel("", false);
             plannerSlotSize.AccessibleName = "Selected slot size";
+            plannerSlotSize.TextAlign = ContentAlignment.MiddleRight;
             plannerSlotSize.ForeColor = PlannerText;
-            PlannerAdd(screens, plannerSlotSize);
+            mapBar.Controls.Add(plannerSlotSize, 1, 0);
+            PlannerAdd(panel, mapBar);
+            PlannerAdd(panel, CreatePlannerSpanPanel());
 
-            var squad = PlannerCard("Your squad");
+            var squad = PlannerCard("Clients & monitors");
             squadRows = PlannerTable();
             squadRows.ColumnCount = 3;
             squadRows.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 31));
@@ -208,10 +270,24 @@ namespace Offhand.Companion
             var names = CreateCharacterNamesButton(() => plannerSelected < plannerSlots.Count ? plannerSlots[plannerSelected].Client : null);
             names.Margin = new Padding(0, 4, 0, 4);
             PlannerAdd(squad, names);
-            AddHoverControls(squad);
-            multiboxTitles = new CheckBox { Text = "Remove Title Bars", AutoSize = true, ForeColor = PlannerText, Margin = new Padding(0, 3, 0, 8) };
+
+            var options = PlannerCard("Window settings");
+            string savedFullMonitor;
+            appSettings.TryGetValue(FullMonitorKey, out savedFullMonitor);
+            multiboxFullMonitor = new CheckBox { Text = "Use full monitor (cover taskbar)", AutoSize = true,
+                Checked = !string.Equals(savedFullMonitor, bool.FalseString, StringComparison.OrdinalIgnoreCase),
+                ForeColor = PlannerText, Margin = new Padding(0, 0, 0, 2) };
+            multiboxFullMonitor.AccessibleDescription = "Clear to reserve the taskbar area on each monitor.";
+            multiboxFullMonitor.CheckedChanged += (sender, args) => {
+                appSettings[FullMonitorKey] = multiboxFullMonitor.Checked.ToString();
+                SaveConfig();
+                RefreshPresetPositions();
+                UpdatePlannerView();
+            };
+            PlannerAdd(options, multiboxFullMonitor);
+            multiboxTitles = new CheckBox { Text = "Remove Title Bars", AutoSize = true, ForeColor = PlannerText, Margin = new Padding(0, 3, 0, 6) };
             multiboxTitles.CheckedChanged += (sender, args) => UpdatePlannerView();
-            PlannerAdd(squad, multiboxTitles);
+            PlannerAdd(options, multiboxTitles);
             var keepLayout = new CheckBox { Text = "Keep layout after Exit Companion", AutoSize = true,
                 Checked = KeepMultiboxLayoutOnExit, ForeColor = PlannerText, Margin = new Padding(0, 0, 0, 4) };
             const string keepHelp = "Keep arranged windows in place on exit. Reopen Multibox and choose Restore windows while the same WoW clients are still running.";
@@ -225,7 +301,8 @@ namespace Offhand.Companion
                     SetMultiboxResult("Could not save the exit preference. Check write access to the Companion settings folder and try again. " + ex.Message);
                 }
             };
-            PlannerAdd(squad, keepLayout);
+
+            PlannerAdd(options, keepLayout);
             multiboxApply = CreateButton("Apply layout", 0, 0, 125, 34, cBtnPrimaryBg, PlannerGold, PlannerGold);
             multiboxRestore = CreateButton("Restore windows", 0, 0, 125, 34, PlannerField, PlannerText, PlannerLine);
             multiboxApply.Click += (sender, args) => ApplyMultiboxLayout();
@@ -236,42 +313,63 @@ namespace Offhand.Companion
             };
             var actions = DashboardButtonRow(new Control[] { multiboxApply, multiboxRestore }, 34);
             actions.BackColor = PlannerNavy;
-            PlannerAdd(squad, actions);
+            PlannerAdd(options, actions);
             multiboxResult = PlannerLabel("Assign a running client to a slot to apply this plan.", false);
             multiboxResult.AccessibleName = "Window layout result";
             multiboxResult.ForeColor = PlannerGold;
-            PlannerAdd(squad, multiboxResult);
+            PlannerAdd(options, multiboxResult);
 
-            var cards = new[] { settings, screens, squad };
+
+            var hover = PlannerCard("Mouse focus");
+            AddHoverControls(hover);
+            var details = PlannerColumns(100);
+            var cards = new[] { squad, options, hover };
             bool? horizontal = null;
             Action arrange = () => {
+                if (btnSpanNow == null || btnSpanNow.Height == 0) return;
                 float scale = btnSpanNow.Height / (float)DashboardActionHeight;
-                bool wide = panel.ClientSize.Width >= 985 * scale;
+                bool wide = panel.ClientSize.Width >= 935 * scale;
+                int height = (int)Math.Round(Math.Min(420 * scale, Math.Max(220 * scale, panel.ClientSize.Width * 0.29)));
+                if (monitorMap.Height != height) monitorMap.Height = height;
                 if (horizontal == wide) return;
                 horizontal = wide;
-                panel.SuspendLayout();
+                details.SuspendLayout();
+                settings.SuspendLayout();
                 try {
-                    panel.Controls.Clear();
-                    panel.ColumnStyles.Clear();
-                    panel.RowStyles.Clear();
-                    panel.RowCount = wide ? 1 : 3;
-                    panel.ColumnCount = wide ? 3 : 1;
-                    foreach (float width in wide ? new float[] { 22, 44, 34 } : new float[] { 100 })
-                        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
-                    for (int i = 0; i < panel.RowCount; i++) panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    // Compact screens put client counts above the two sizing fields.
+                    settings.Controls.Clear();
+                    settings.ColumnStyles.Clear();
+                    settings.RowStyles.Clear();
+                    settings.ColumnCount = wide ? 3 : 2;
+                    settings.RowCount = wide ? 1 : 2;
+                    foreach (float width in wide ? new float[] { 43, 30, 27 } : new float[] { 50, 50 })
+                        settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
+                    for (int i = 0; i < settings.RowCount; i++) settings.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    settings.Controls.Add(countField, 0, 0);
+                    settings.SetColumnSpan(countField, wide ? 1 : 2);
+                    settings.Controls.Add(monitorField, wide ? 1 : 0, wide ? 0 : 1);
+                    settings.Controls.Add(ratioField, wide ? 2 : 1, wide ? 0 : 1);
+                    details.Controls.Clear();
+                    details.ColumnStyles.Clear();
+                    details.RowStyles.Clear();
+                    details.RowCount = wide ? 1 : 3;
+                    details.ColumnCount = wide ? 3 : 1;
+                    foreach (float width in wide ? new float[] { 41, 27, 32 } : new float[] { 100 })
+                        details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
+                    for (int i = 0; i < details.RowCount; i++) details.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                     for (int i = 0; i < cards.Length; i++) {
                         cards[i].Dock = wide ? DockStyle.Fill : DockStyle.Top;
-                        cards[i].Margin = new Padding(0, 0, wide && i < 2 ? (int)(8 * scale) : 0, wide ? 0 : (int)(6 * scale));
-                        panel.Controls.Add(cards[i], wide ? i : 0, wide ? 0 : i);
+                        cards[i].Margin = new Padding(0, 0, wide && i < 2 ? (int)(6 * scale) : 0, wide ? 0 : (int)(6 * scale));
+                        details.Controls.Add(cards[i], wide ? i : 0, wide ? 0 : i);
                     }
                 }
-                finally { panel.ResumeLayout(true); }
+                finally { settings.ResumeLayout(true); details.ResumeLayout(true); }
             };
+            PlannerAdd(panel, details);
             panel.SizeChanged += (sender, args) => arrange();
             arrange();
             return panel;
         }
-
         private void SetMultiboxResult(string message)
         {
             plannerLastAction = message;
@@ -476,10 +574,11 @@ namespace Offhand.Companion
             return matching.Count == 1 ? available.IndexOf(matching[0]) : -1;
         }
 
-        private void RefreshMultiboxRows(List<WoWClientWindow> clients, WoWClientWindow unused)
+        private void RefreshMultiboxRows(List<WoWClientWindow> clients, WoWClientWindow selected)
         {
             var displays = uiDisplays ?? new List<MonitorSelection.Display>();
-            bool changed = !MonitorSelection.SameDisplays(plannerDisplays, displays) || plannerClients.Count != clients.Count;
+            bool displaysChanged = !MonitorSelection.SameDisplays(plannerDisplays, displays);
+            bool changed = displaysChanged || plannerClients.Count != clients.Count;
             for (int i = 0; !changed && i < clients.Count; ++i)
                 changed = !clients[i].SameWindow(plannerClients[i]) || clients[i].DisplayName != plannerClients[i].DisplayName;
             if (changed || !plannerInitialized) {
@@ -490,12 +589,18 @@ namespace Offhand.Companion
                     slot.Monitor = mapped < 0 ? null : plannerDisplays[mapped];
                     if (slot.Client != null) slot.Client = clients.Find(slot.Client.SameWindow);
                 }
+                if (displaysChanged) {
+                    // A removed display requires an explicit reassignment before Apply.
+                    ResetManualPositions();
+                    plannerMain = plannerDisplays.Find(display => display.Primary);
+                }
                 if (!plannerInitialized) {
                     plannerInitialized = true;
                     SetPlannerCount(Math.Min(10, Math.Max(1, clients.Count)));
                 }
                 else FillPlannerChoices();
             }
+            RefreshPlannerSpan(selected);
             UpdatePlannerView();
         }
 
@@ -504,12 +609,16 @@ namespace Offhand.Companion
             while (plannerSlots.Count > count) plannerSlots.RemoveAt(plannerSlots.Count - 1);
             while (plannerSlots.Count < count) {
                 int i = plannerSlots.Count;
-                plannerSlots.Add(new PlannerSlot { Monitor = plannerDisplays.Count == 0 ? null : plannerDisplays[i % plannerDisplays.Count] });
+                var areas = PlannerAreas();
+                var available = plannerDisplays.FindAll(d => !areas[plannerDisplays.IndexOf(d)].IsEmpty);
+                plannerSlots.Add(new PlannerSlot { Monitor = available.Count == 0 ? null : available[i % available.Count] });
             }
             plannerSelected = Math.Min(plannerSelected, count - 1);
             RebuildPlannerRows();
+            string mode = plannerPreset.HasValue ? plannerPreset.ToString() : plannerLayout.ToString();
+            if (count == 5 && !PlannerSpanEnabled && !plannerPreset.HasValue) mode = "CenterSides";
+            SelectPlannerLayout(mode);
             FillPlannerChoices();
-            UpdatePlannerView();
             QueueDashboardFit();
         }
 
@@ -540,7 +649,12 @@ namespace Offhand.Companion
                     CompanionUi.StyleCombo(slot.MonitorPicker);
                     slot.ClientPicker.SelectedIndexChanged += (sender, args) => {
                         if (plannerSyncing) return;
-                        slot.Client = slot.ClientPicker.SelectedItem as WoWClientWindow;
+                        var choice = slot.ClientPicker.SelectedItem as WoWClientWindow;
+                        if (IsSpanSlot(slot) || (choice != null && choice.SameWindow(PlannerSpanClient))) {
+                            FillPlannerChoices();
+                            return;
+                        }
+                        slot.Client = choice;
                         plannerSelected = index;
                         if (slot.Client != null) {
                             plannerSyncing = true;
@@ -558,6 +672,11 @@ namespace Offhand.Companion
                     slot.MonitorPicker.SelectedIndexChanged += (sender, args) => {
                         if (plannerSyncing) return;
                         int monitor = slot.MonitorPicker.SelectedIndex - 1;
+                        if (IsSpanSlot(slot) || PlannerSpanDisplays().Contains(monitor)) {
+                            FillPlannerChoices();
+                            return;
+                        }
+                        ResetManualPositions();
                         slot.Monitor = monitor < 0 ? null : plannerDisplays[monitor];
                         plannerSelected = index;
                         UpdatePlannerView();
@@ -582,7 +701,17 @@ namespace Offhand.Companion
         {
             plannerSyncing = true;
             try {
+                var areas = PlannerAreas();
+                plannerCenter.Items.Clear();
+                for (int i = 0; i < plannerDisplays.Count; i++) {
+                    var display = plannerDisplays[i];
+                    plannerCenter.Items.Add("Display " + (i + 1) + (display.Primary ? " · Primary" : "") +
+                        (areas[i].IsEmpty ? " · Offhand" : " · " + display.Bounds.Width + "×" + display.Bounds.Height));
+                }
+                plannerCenter.SelectedIndex = MainDisplayIndex(areas);
+                plannerCenter.Enabled = plannerCenter.SelectedIndex >= 0;
                 foreach (var slot in plannerSlots) {
+                    slot.ClientPicker.Enabled = slot.MonitorPicker.Enabled = !IsSpanSlot(slot);
                     slot.ClientPicker.BeginUpdate();
                     slot.MonitorPicker.BeginUpdate();
                     try {
@@ -591,11 +720,11 @@ namespace Offhand.Companion
                         foreach (var client in plannerClients) slot.ClientPicker.Items.Add(client);
                         slot.ClientPicker.SelectedIndex = slot.Client == null ? 0 : plannerClients.FindIndex(slot.Client.SameWindow) + 1;
                         slot.MonitorPicker.Items.Clear();
-                        slot.MonitorPicker.Items.Add("Unassigned");
+                        slot.MonitorPicker.Items.Add(IsSpanSlot(slot) ? "Offhand span" : "Unassigned");
                         for (int i = 0; i < plannerDisplays.Count; i++)
                             slot.MonitorPicker.Items.Add("Display " + (i + 1) + (string.IsNullOrWhiteSpace(plannerDisplays[i].FriendlyName)
                                 ? "" : " · " + plannerDisplays[i].FriendlyName));
-                        slot.MonitorPicker.SelectedIndex = PlannerMonitorIndex(slot.Monitor, plannerDisplays) + 1;
+                        slot.MonitorPicker.SelectedIndex = IsSpanSlot(slot) ? 0 : PlannerMonitorIndex(slot.Monitor, plannerDisplays) + 1;
                     }
                     finally { slot.ClientPicker.EndUpdate(); slot.MonitorPicker.EndUpdate(); }
                 }
@@ -603,20 +732,178 @@ namespace Offhand.Companion
             finally { plannerSyncing = false; }
         }
 
+        private bool IsSpanSlot(PlannerSlot slot)
+        {
+            return PlannerSpanEnabled && plannerSlots.Count > 0 && slot == plannerSlots[0];
+        }
+
+        private PlannerFit WindowFit { get { return (PlannerFit)Math.Max(0, plannerRatio.SelectedIndex); } }
+
+        private List<Rectangle> PlannerAreas()
+        {
+            var reserved = PlannerSpanDisplays();
+            var areas = new List<Rectangle>();
+            for (int i = 0; i < plannerDisplays.Count; i++) {
+                var display = plannerDisplays[i];
+                areas.Add(reserved.Contains(i) ? Rectangle.Empty :
+                    multiboxFullMonitor.Checked ? display.Bounds : display.WorkArea);
+            }
+            return areas;
+        }
+
+        private int MainDisplayIndex(List<Rectangle> areas)
+        {
+            int index = PlannerMonitorIndex(plannerMain, plannerDisplays);
+            if (index >= 0 && !areas[index].IsEmpty) return index;
+            for (int i = 0; i < plannerDisplays.Count; i++)
+                if (plannerDisplays[i].Primary && !areas[i].IsEmpty) return i;
+            return areas.FindIndex(area => !area.IsEmpty);
+        }
+
+        private void SelectPlannerLayout(string mode)
+        {
+            PlannerPreset special;
+            plannerPreset = Enum.TryParse(mode, out special) ? special : (PlannerPreset?)null;
+            if (!plannerPreset.HasValue) plannerLayout = (MultiboxLayout)Enum.Parse(typeof(MultiboxLayout), mode);
+            plannerCustom = false;
+            plannerLastAction = null;
+            // Each template starts in client order. Reapplying it also resets free placement.
+            for (int i = 0; i < plannerSlots.Count; i++) {
+                plannerSlots[i].Order = i;
+                plannerSlots[i].Manual = null;
+            }
+            if (!ratioChosen) {
+                plannerSyncing = true;
+                try {
+                    plannerRatio.SelectedIndex = plannerPreset == PlannerPreset.CenterSides ? (int)PlannerFit.Wide
+                        : plannerPreset == PlannerPreset.MainStrip ? (int)PlannerFit.Classic : (int)PlannerFit.Fill;
+                }
+                finally { plannerSyncing = false; }
+            }
+            RefreshPresetPositions();
+            UpdatePlannerView();
+        }
+
+        private void RefreshPresetPositions()
+        {
+            if (!plannerPreset.HasValue || plannerSlots.Count == 0) return;
+            var areas = PlannerAreas();
+            int center = MainDisplayIndex(areas);
+            if (center < 0) return;
+            var slots = plannerSlots.FindAll(slot => !IsSpanSlot(slot));
+            slots.Sort((a, b) => a.Order.CompareTo(b.Order));
+            var bounds = MultiboxGeometry.Preset(areas, center, slots.Count, plannerPreset.Value, WindowFit);
+            for (int i = 0; i < slots.Count; i++) {
+                int index = areas.FindIndex(area => area.Contains(bounds[i]));
+                slots[i].Monitor = index < 0 ? null : plannerDisplays[index];
+                slots[i].Manual = bounds[i];
+            }
+            FillPlannerChoices();
+        }
+
+        private void SwapPlannerSlots(int first, int second)
+        {
+            if (first < 1 || first > plannerSlots.Count || second < 1 || second > plannerSlots.Count || first == second) return;
+            var a = plannerSlots[first - 1];
+            var b = plannerSlots[second - 1];
+            if (IsSpanSlot(a) || IsSpanSlot(b)) return;
+            var monitor = a.Monitor;
+            var manual = a.Manual;
+            int order = a.Order;
+            a.Monitor = b.Monitor;
+            a.Manual = b.Manual;
+            a.Order = b.Order;
+            b.Monitor = monitor;
+            b.Manual = manual;
+            b.Order = order;
+            plannerSelected = first - 1;
+            plannerLastAction = null;
+            FillPlannerChoices();
+            UpdatePlannerView();
+        }
+
+        private void MovePlannerSlot(int number, int display, Rectangle bounds)
+        {
+            if (number < 1 || number > plannerSlots.Count || display < 0 || display >= plannerDisplays.Count
+                || bounds.Width < 1 || bounds.Height < 1 || !PlannerAreas()[display].Contains(bounds)) return;
+            var slot = plannerSlots[number - 1];
+            if (IsSpanSlot(slot)) return;
+            // Keep every neighboring tile exactly where it was when the user began editing.
+            foreach (var tile in PlannedRectangles())
+                if (tile.Number > 0) plannerSlots[tile.Number - 1].Manual = tile.Bounds;
+            plannerCustom = true;
+            plannerPreset = null;
+            slot.Monitor = plannerDisplays[display];
+            slot.Manual = bounds;
+            plannerLastAction = null;
+            plannerSelected = number - 1;
+            FillPlannerChoices();
+            UpdatePlannerView();
+        }
+
+        private void OnPlannerSpanChanged()
+        {
+            if (plannerSlots.Count == 0) return;
+            var first = plannerSlots[0];
+            var areas = PlannerAreas();
+            int center = MainDisplayIndex(areas);
+            var main = PlannerSpanClient;
+            if (PlannerSpanEnabled) {
+                if (main != null) {
+                    var existing = plannerSlots.Find(row => main.SameWindow(row.Client));
+                    if (existing != null && existing != first) existing.Client = first.Client;
+                }
+                first.Client = main;
+            }
+            for (int i = 0; i < plannerSlots.Count; ++i) {
+                var slot = plannerSlots[i];
+                if (IsSpanSlot(slot)) continue;
+                int index = PlannerMonitorIndex(slot.Monitor, plannerDisplays);
+                if (index >= 0 && !areas[index].IsEmpty) continue;
+                slot.Monitor = center < 0 ? null : plannerDisplays[center];
+                slot.Manual = null;
+            }
+            if (!plannerPreset.HasValue) ResetManualPositions();
+            else RefreshPresetPositions();
+            FillPlannerChoices();
+            UpdatePlannerView();
+            QueueDashboardFit();
+        }
+
+        private void ResetManualPositions()
+        {
+            plannerPreset = null;
+            plannerCustom = false;
+            foreach (var row in plannerSlots) row.Manual = null;
+        }
+
         private List<MultiboxMonitorMap.Slot> PlannedRectangles()
         {
             var result = new List<MultiboxMonitorMap.Slot>();
+            var areas = PlannerAreas();
+            var reserved = PlannerSpanDisplays();
             for (int i = 0; i < plannerDisplays.Count; ++i) {
-                var assigned = plannerSlots.FindAll(slot => slot.Monitor == plannerDisplays[i]);
+                if (reserved.Contains(i)) {
+                    string role = i == PlannerMainhandMonitor ? "Mainhand" : "Offhand";
+                    var owner = PlannerSpanClient;
+                    result.Add(new MultiboxMonitorMap.Slot { Number = 0, MonitorIndex = i, IsOffhand = true,
+                        Label = owner == null ? role : role + " · " + owner.DisplayName, Bounds = plannerDisplays[i].Bounds });
+                    continue;
+                }
+                var assigned = plannerSlots.FindAll(slot => !IsSpanSlot(slot) && slot.Monitor == plannerDisplays[i]);
                 if (assigned.Count == 0) continue;
-                Rectangle area = multiboxFullMonitor.Checked ? plannerDisplays[i].Bounds : plannerDisplays[i].WorkArea;
+                var area = areas[i];
                 if (area.Width < assigned.Count || area.Height < assigned.Count) continue;
+                assigned.Sort((a, b) => a.Order.CompareTo(b.Order));
                 var bounds = MultiboxWindows.Slots(area, assigned.Count, plannerLayout);
                 for (int n = 0; n < assigned.Count; n++) {
                     var slot = assigned[n];
                     int number = plannerSlots.IndexOf(slot) + 1;
                     string caption = slot.Client == null ? "Slot " + number : slot.Client.DisplayName;
-                    result.Add(new MultiboxMonitorMap.Slot { Number = number, MonitorIndex = i, Bounds = bounds[n], Label = caption });
+                    Rectangle target = slot.Manual.HasValue
+                        ? MultiboxGeometry.Move(slot.Manual.Value, area, new Rectangle[0], 0, WindowFit)
+                        : MultiboxGeometry.Fit(bounds[n], WindowFit);
+                    result.Add(new MultiboxMonitorMap.Slot { Number = number, MonitorIndex = i, Bounds = target, Label = caption });
                 }
             }
             return result;
@@ -631,7 +918,8 @@ namespace Offhand.Companion
                 countButtons[i].FlatAppearance.BorderColor = chosen ? PlannerGold : PlannerLine;
             }
             foreach (var preset in presetButtons) {
-                preset.Chosen = preset.LayoutMode == plannerLayout;
+                string mode = plannerPreset.HasValue ? plannerPreset.ToString() : plannerLayout.ToString();
+                preset.Chosen = !plannerCustom && preset.Mode == mode;
                 preset.FlatAppearance.BorderColor = preset.Chosen ? PlannerGold : PlannerLine;
                 preset.AccessibleDescription = preset.Chosen ? "Selected layout" : "Select this layout";
                 preset.Invalidate();
@@ -645,12 +933,15 @@ namespace Offhand.Companion
             plannerSlotSize.Text = selected == null ? "" : string.Format("Slot {0} · {1} × {2} px ({3})",
                 selected.Number, selected.Bounds.Width, selected.Bounds.Height,
                 multiboxTitles.Checked ? "borderless game area" : "outer window");
-            monitorMap.SetScene(plannerDisplays, rectangles, plannerSelected + 1, -1);
-            var active = plannerSlots.FindAll(slot => slot.Client != null);
+            if (PlannerSpanEnabled && plannerSelected == 0) plannerSlotSize.Text = "Slot 1  ·  Offhand span";
+            monitorMap.CoverTaskbar = multiboxFullMonitor.Checked;
+            monitorMap.FitMode = WindowFit;
+            monitorMap.SetScene(plannerDisplays, rectangles, plannerSelected + 1, plannerCenter.SelectedIndex);
+            var active = plannerSlots.FindAll(slot => !IsSpanSlot(slot) && slot.Client != null);
             string reason = remoteState != RemoteDesktop.State.Local ? "Window placement requires a local Windows session."
                 : active.Count == 0 ? "Assign a running client to a slot to apply this plan."
-                : active.Exists(slot => slot.Monitor == null) ? "Choose a monitor for each assigned client."
-                : active.Exists(slot => !CanArrangeMultiboxClient(slot.Client)) ? "Restore the client in Setup before arranging it here."
+                : active.Exists(slot => !rectangles.Exists(tile => tile.Number == plannerSlots.IndexOf(slot) + 1)) ? "Choose a monitor for each assigned client."
+                : active.Exists(slot => !CanArrangeMultiboxClient(slot.Client) || slot.Client.SameWindow(PlannerSpanClient)) ? "Restore the client in Setup before arranging it here."
                 : null;
             multiboxApply.Enabled = reason == null;
             uiToolTips.SetToolTip(multiboxApply, reason ?? "Place the assigned windows in the numbered slots.");
@@ -663,7 +954,7 @@ namespace Offhand.Companion
 
         private void ApplyMultiboxLayout()
         {
-            var bound = plannerSlots.FindAll(slot => slot.Client != null);
+            var bound = plannerSlots.FindAll(slot => !IsSpanSlot(slot) && slot.Client != null);
             var clients = bound.ConvertAll(slot => slot.Client);
             var displays = plannerDisplays;
             var rectangles = PlannedRectangles();
@@ -677,11 +968,14 @@ namespace Offhand.Companion
                 if (!MonitorSelection.SameDisplays(displays, ReadDisplays()))
                     throw new InvalidOperationException("The displays changed. Review the monitor assignments.");
                 MultiboxClients();
+                var currentPlan = PlannedRectangles();
                 for (int i = 0; i < bound.Count; i++) {
                     int number = plannerSlots.IndexOf(bound[i]) + 1;
-                    if (!clients[i].SameWindow(bound[i].Client) || !CanArrangeMultiboxClient(clients[i]))
+                    if (IsSpanSlot(bound[i]) || clients[i].SameWindow(PlannerSpanClient) || !clients[i].SameWindow(bound[i].Client) || !CanArrangeMultiboxClient(clients[i]))
                         throw new InvalidOperationException("Client " + number + " closed or is being managed by Offhand.");
-                    if (!rectangles.Exists(rect => rect.Number == number))
+                    var target = rectangles.Find(rect => rect.Number == number);
+                    if (target == null || !currentPlan.Exists(rect => rect.Number == number &&
+                        rect.Bounds == target.Bounds && rect.MonitorIndex == target.MonitorIndex))
                         throw new InvalidOperationException("Select a connected monitor for slot " + number + ".");
                 }
                 for (int i = 0; i < bound.Count; i++) {
