@@ -59,18 +59,27 @@ namespace Offhand.Companion
         internal static WoWClientWindow ReadClient(Process process)
         {
             string processName = process.ProcessName;
+            bool? wrathWindow = WoWClientWindow.MatchWrathWindow(processName,
+                string.Equals(processName, "Wow", StringComparison.OrdinalIgnoreCase) ? ProcessPathResolver.Get(process) : null);
+            IntPtr gameWindow;
+            return ReadClient(process, wrathWindow, out gameWindow);
+        }
+
+        internal static WoWClientWindow ReadClient(Process process, bool? wrathWindow, out IntPtr gameWindow)
+        {
+            gameWindow = IntPtr.Zero;
+            string processName = process.ProcessName;
             if (!Array.Exists(WoWClientWindow.ProcessNames,
                 name => string.Equals(name, processName, StringComparison.OrdinalIgnoreCase))) return null;
-            // Ascension's default main window can be an overlay. Read only the
-            // top-level game handle returned by the existing discovery rules.
-            IntPtr gameWindow = NativeMethods.GameWindowHandle(process);
+            // Windows can return an overlay as the main window for Wrath and Ascension.
+            gameWindow = NativeMethods.GameWindowHandle(process, wrathWindow == true);
             uint owner;
             if (gameWindow == IntPtr.Zero || NativeMethods.GetWindowThreadProcessId(gameWindow, out owner) == 0
                 || owner != process.Id) return null;
             var caption = new StringBuilder(258);
             int length = GetWindowTextW(gameWindow, caption, caption.Capacity);
             var client = new WoWClientWindow(process.Id, process.StartTime.ToUniversalTime().Ticks,
-                gameWindow, length > 0 && length <= 256 ? caption.ToString() : "", processName);
+                gameWindow, length > 0 && length <= 256 ? caption.ToString() : "", processName, wrathWindow);
             return CompanionForm.IsLiveClient(process, client) ? client : null;
         }
 

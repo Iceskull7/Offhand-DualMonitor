@@ -64,7 +64,7 @@ if([regex]::Matches($allSource,'\bGetCursorPos\s*\(\s*out\s+point\s*\)').Count -
 # The character label reads the recognized game's caption after its owner PID check.
 if([regex]::Matches($allSource,'\bGetWindowTextW\b').Count -ne 2 -or
    [regex]::Matches($allSource,'GetWindowTextW\(gameWindow, caption, caption\.Capacity\)').Count -ne 1 -or
-   $allSource -notmatch 'gameWindow = NativeMethods\.GameWindowHandle\(process\);\s*uint owner;\s*if \(gameWindow == IntPtr.Zero \|\| NativeMethods\.GetWindowThreadProcessId\(gameWindow, out owner\) == 0\s*\|\| owner != process\.Id\) return null;'){throw 'Game caption access changed and requires review.'}
+   $allSource -notmatch 'gameWindow = NativeMethods\.GameWindowHandle\(process, wrathWindow == true\);\s*uint owner;\s*if \(gameWindow == IntPtr.Zero \|\| NativeMethods\.GetWindowThreadProcessId\(gameWindow, out owner\) == 0\s*\|\| owner != process\.Id\) return null;'){throw 'Game caption access changed and requires review.'}
 # SystemParametersInfo exposes many unrelated desktop settings. Each wrapper is
 # reviewed for tracking, timeout and stacking only, with one declaration and three call sites.
 $hoverRead=[regex]::Matches($allSource,'\bGetTracking\s*\(\s*0x1000\s*,\s*0\s*,\s*out\s+enabled\s*,\s*0\s*\)').Count

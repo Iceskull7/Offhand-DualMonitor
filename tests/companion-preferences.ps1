@@ -46,7 +46,7 @@ try {
         $source -notmatch 'foreach \(string processName in WoWClientWindow\.ProcessNames\)(?s:.*?)Process\.GetProcessesByName\(processName\)') {
         throw 'Companion polling must query only the allowlisted WoW process names, not enumerate the full process table.'
     }
-    if ($source -notmatch 'monitorTimer\.Interval = proc == null \? 5000 : 2000' -or
+    if ($source -notmatch 'monitorTimer\.Interval = proc == null && !anyWoWProcess \? 5000 : 2000' -or
         $source -notmatch 'ShowHelpDialog\(\)(?s:.*?)SuspendUiPolling\(\)(?s:.*?)finally \{ ResumeUiPolling\(\); \}') {
         throw 'Companion polling must back off while WoW is absent and pause during modal Help interaction.'
     }
@@ -170,13 +170,18 @@ try {
         throw 'Companion release archives must include their exact version in the filename.'
     }
     $releaseBase = 'https://github.com/N4UX-GIT/Offhand-DualMonitor/releases'
-    $publicPortable = '2.1.9-beta.6'
+    $publicPortable = '2.1.9-beta.7'
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Offhand.toc') -Raw
     $baseVersion = [regex]::Match($manifest, '(?m)^## X-Offhand-Companion-Version:\s*(\S+)').Groups[1].Value
     $channel = [regex]::Match($manifest, '(?m)^## X-Offhand-Companion-Release:\s*(\S+)').Groups[1].Value
     if (-not $baseVersion -or -not $channel) { throw 'Missing paired Companion version in Offhand.toc.' }
     $preparedVersion = "$baseVersion-$channel"
-    $documentedVersions = @{ 'README.md' = $preparedVersion; 'Website\index.html' = $publicPortable; 'Website\companion.html' = $publicPortable }
+    $releasePrep = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\docs\COMPANION-NEXT-RELEASE-PREPARATION.md') -Raw
+    if (-not $releasePrep.Contains("Windows Companion $preparedVersion") -or
+        -not $source.Contains("const string AddonCompatibility = `"$preparedVersion`"")) {
+        throw 'The preparation notes, executable and addon pairing must identify the same candidate.'
+    }
+    $documentedVersions = @{ 'README.md' = $publicPortable; 'Website\index.html' = $publicPortable; 'Website\companion.html' = $publicPortable }
     foreach ($relativePath in $documentedVersions.Keys) {
         $publicSurface = Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\$relativePath") -Raw
         $version = $documentedVersions[$relativePath]
@@ -187,9 +192,9 @@ try {
     }
     $curseForgeDescription = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\docs\CURSEFORGE_DESCRIPTION.md') -Raw
     if (-not $curseForgeDescription.Contains('https://apps.microsoft.com/detail/9PL4PW84Q90W') -or
-        -not $curseForgeDescription.Contains("$releaseBase/tag/v$preparedVersion") -or
+        -not $curseForgeDescription.Contains("$releaseBase/tag/v$publicPortable") -or
         $curseForgeDescription -match 'releases/latest/download/Offhand-Companion\.zip') {
-        throw 'The prepared CurseForge description must recommend the Store and identify the paired Companion release.'
+        throw 'The CurseForge description must recommend the Store and identify the published portable Companion.'
     }
     $addonInit = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Core\Init.lua') -Raw
     if ($addonInit -notmatch 'companionArchiveName = Offhand\.companionFullVersion == "2\.1\.2-beta\.20"' -or

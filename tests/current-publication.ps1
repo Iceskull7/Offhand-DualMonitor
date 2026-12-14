@@ -1,0 +1,30 @@
+param([Parameter(Mandatory = $true)][string]$CompanionPath)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$metadata = @{}
+foreach ($line in Get-Content -LiteralPath (Join-Path $root 'Offhand.toc')) {
+    if ($line -match '^## ([\w-]+):\s*(.*?)\s*$') { $metadata[$Matches[1]] = $Matches[2] }
+}
+function Get-ManifestVersion($versionKey, $releaseKey) {
+    if (!$metadata[$versionKey] -or !$metadata.ContainsKey($releaseKey)) {
+        throw "Missing $versionKey or $releaseKey in Offhand.toc"
+    }
+    return (@($metadata[$versionKey], $metadata[$releaseKey]) -ne '') -join '-'
+}
+$addon = Get-ManifestVersion 'Version' 'X-Offhand-Addon-Release'
+$compatibility = Get-ManifestVersion 'X-Offhand-Companion-Version' 'X-Offhand-Companion-Release'
+$source = Get-Content -Raw -LiteralPath (Join-Path $root 'Companion/Source/Program.cs')
+if (-not $source.Contains("const string AddonCompatibility = `"$compatibility`"")) {
+    throw 'The fork compatibility version must match the upstream Companion specified in Offhand.toc.'
+}
+$companion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path -LiteralPath $CompanionPath).Path).ProductVersion
+if (-not $source.Contains("const string Product = `"$companion`"")) {
+    throw 'The compiled fork version must match CompanionVersion.Product.'
+}
+# The packager checks ProductVersion, the portable ZIP inventory, and EXE parity
+# across the standalone, portable and complete packages against this build.
+& (Join-Path $root 'package.ps1') -Version $addon -CompanionChanged -UseExistingCompanion `
+    -CompanionVersion $companion -CompanionBinaryPath (Resolve-Path -LiteralPath $CompanionPath).Path
+& python (Join-Path $root 'scripts/verify-addon-archive.py') (Join-Path $root "dist/Offhand-v$addon.zip") `
+    --revision HEAD --checksums (Join-Path $root 'dist/checksums-sha256.txt')
+if ($LASTEXITCODE -ne 0) { throw 'Current addon publication differs from the checkout.' }
