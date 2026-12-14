@@ -676,8 +676,12 @@ namespace Offhand.Companion
                             FillPlannerChoices();
                             return;
                         }
-                        ResetManualPositions();
-                        slot.Monitor = monitor < 0 ? null : plannerDisplays[monitor];
+                        if (plannerPreset.HasValue) {
+                            plannerPreset = null;
+                            plannerCustom = true;
+                        }
+                        AssignPlannerMonitor(slot, monitor);
+                        plannerLastAction = null;
                         plannerSelected = index;
                         UpdatePlannerView();
                     };
@@ -841,6 +845,17 @@ namespace Offhand.Companion
             UpdatePlannerView();
         }
 
+        private void AssignPlannerMonitor(PlannerSlot slot, int monitor)
+        {
+            slot.Monitor = monitor < 0 ? null : plannerDisplays[monitor];
+            slot.Manual = null;
+            // A picker assignment has no drop coordinates. Retile its destination
+            // to make room, keeping hand-placed windows on other displays intact.
+            if (slot.Monitor != null)
+                foreach (var other in plannerSlots)
+                    if (!IsSpanSlot(other) && other.Monitor == slot.Monitor) other.Manual = null;
+        }
+
         private void OnPlannerSpanChanged()
         {
             if (plannerSlots.Count == 0) return;
@@ -860,11 +875,9 @@ namespace Offhand.Companion
                 if (IsSpanSlot(slot)) continue;
                 int index = PlannerMonitorIndex(slot.Monitor, plannerDisplays);
                 if (index >= 0 && !areas[index].IsEmpty) continue;
-                slot.Monitor = center < 0 ? null : plannerDisplays[center];
-                slot.Manual = null;
+                AssignPlannerMonitor(slot, center);
             }
-            if (!plannerPreset.HasValue) ResetManualPositions();
-            else RefreshPresetPositions();
+            RefreshPresetPositions();
             FillPlannerChoices();
             UpdatePlannerView();
             QueueDashboardFit();

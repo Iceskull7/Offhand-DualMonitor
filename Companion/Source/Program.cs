@@ -7356,8 +7356,19 @@ namespace Offhand.Companion
         private readonly CoAWindowPublisher coaWindow = new CoAWindowPublisher();
         private sealed class AppliedTopology
         {
-            internal IntPtr Handle;
-            internal string LayoutKey;
+            internal readonly IntPtr Handle;
+            internal readonly string LayoutKey;
+            internal readonly MonitorSelection.Display Mainhand, Workspace;
+            internal readonly MonitorSelection.Display[] Screens;
+
+            internal AppliedTopology(IntPtr handle, string key, MonitorSelection.Plan plan, IList<MonitorSelection.Display> displays)
+            {
+                Handle = handle;
+                LayoutKey = key;
+                Mainhand = displays[plan.MainhandIndex];
+                Workspace = displays[plan.WorkspaceIndex];
+                Screens = Array.ConvertAll(plan.Indices, index => displays[index]);
+            }
         }
         private readonly Dictionary<int, AppliedTopology> appliedTopologies = new Dictionary<int, AppliedTopology>();
         private sealed class WindowSnapshot
@@ -10224,7 +10235,7 @@ namespace Offhand.Companion
                         // On Companion restart, the existing generated bridge can
                         // attest to the exact layout. A placeholder cannot.
                         if (!knownWindow)
-                            appliedTopologies[proc.Id] = new AppliedTopology { Handle = observedHandle, LayoutKey = layoutKey };
+                            appliedTopologies[proc.Id] = new AppliedTopology(observedHandle, layoutKey, currentDisplayPlan, currentDisplays);
                         selectedLayoutApplied = bridge == CompanionTopologyBridge.BridgeMatch.Current;
                         if (!selectedLayoutApplied)
                         {
@@ -11473,9 +11484,7 @@ namespace Offhand.Companion
                 };
                 evidenceTimer.Start();
 #endif
-                appliedTopologies[proc.Id] = new AppliedTopology {
-                    Handle = handle, LayoutKey = CompanionTopologyBridge.LayoutKey(plan, displays)
-                };
+                appliedTopologies[proc.Id] = new AppliedTopology(handle, CompanionTopologyBridge.LayoutKey(plan, displays), plan, displays);
                 if (!remote && status.Installed)
                 {
                     TrackCoASpan(status.WowDir, plan, displays, original);

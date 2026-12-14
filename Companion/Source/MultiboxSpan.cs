@@ -18,6 +18,7 @@ namespace Offhand.Companion
         private List<WoWClientWindow> spanPickerClients;
         private string spanSetupSelection;
         private MonitorSelection.Plan spanSetupPlan;
+        private AppliedTopology plannerAppliedSpan;
 
         private bool PlannerSpanEnabled { get { return plannerUseSpan != null && plannerUseSpan.Checked; } }
         private WoWClientWindow PlannerSpanClient { get { return PlannerSpanEnabled ? plannerSpanOwner : null; } }
@@ -27,7 +28,13 @@ namespace Offhand.Companion
         {
             var reserved = new HashSet<int>();
             if (!PlannerSpanEnabled) return reserved;
-            if (spanSetupPlan != null) reserved.UnionWith(spanSetupPlan.Indices);
+            if (plannerAppliedSpan != null) {
+                foreach (var screen in plannerAppliedSpan.Screens) {
+                    int index = PlannerMonitorIndex(screen, plannerDisplays);
+                    if (index >= 0) reserved.Add(index);
+                }
+            }
+            else if (spanSetupPlan != null) reserved.UnionWith(spanSetupPlan.Indices);
             else {
                 if (PlannerMainhandMonitor >= 0) reserved.Add(PlannerMainhandMonitor);
                 if (plannerWorkspacePicker.SelectedIndex > 0) reserved.Add(plannerWorkspacePicker.SelectedIndex - 1);
@@ -140,8 +147,12 @@ namespace Offhand.Companion
             syncingPlannerSpan = true;
             try {
                 bool active = selected != null && spannedPids.Contains(selected.Pid);
-                bool becameActive = active && !plannerSpanActive;
+                AppliedTopology applied;
+                if (!active || !appliedTopologies.TryGetValue(selected.Pid, out applied) || applied.Handle != selected.Handle)
+                    applied = null;
+                bool activeChanged = active != plannerSpanActive || applied != plannerAppliedSpan;
                 plannerSpanActive = active;
+                plannerAppliedSpan = applied;
                 if (plannerSpanActive) plannerUseSpan.Checked = true;
                 plannerUseSpan.Enabled = !plannerSpanActive && !spanInProgress;
                 plannerSpanDetails.Visible = plannerSpanStatus.Visible = PlannerSpanEnabled;
@@ -161,7 +172,7 @@ namespace Offhand.Companion
                 var checkedIndices = CheckedDisplayIndices();
                 string setup = displaySelectionGeneration + "/" + cmbMainhand.SelectedIndex + "/" +
                     string.Join(",", checkedIndices) + "/" + chkSingleSplit.Checked + "/" + IsCustomSelection();
-                if (becameActive || !MonitorSelection.SameDisplays(spanPickerDisplays, plannerDisplays) || spanSetupSelection != setup) {
+                if (activeChanged || !MonitorSelection.SameDisplays(spanPickerDisplays, plannerDisplays) || spanSetupSelection != setup) {
                     spanSetupSelection = setup;
                     PopulatePlannerSpanDisplays(checkedIndices);
                 }
@@ -184,9 +195,14 @@ namespace Offhand.Companion
                     picker.Items.Add(FormatMainhandDropDownLabel(plannerDisplays[i], i));
             }
 
-            // Existing custom workspaces and single-display splits belong to Setup.
-            // Reuse the complete upstream plan instead of translating it to two monitors.
             spanSetupPlan = null;
+            // Setup may contain a new draft while the current game still occupies its old displays.
+            if (plannerAppliedSpan != null) {
+                plannerMainPicker.SelectedIndex = PlannerMonitorIndex(plannerAppliedSpan.Mainhand, plannerDisplays) + 1;
+                plannerWorkspacePicker.SelectedIndex = PlannerMonitorIndex(plannerAppliedSpan.Workspace, plannerDisplays) + 1;
+                return;
+            }
+            // Reuse complete custom workspaces and single-display splits from Setup.
             if (IsCustomSelection() || chkSingleSplit.Checked) {
                 try { spanSetupPlan = MonitorSelection.CreatePlan(appSettings, plannerDisplays); }
                 catch (InvalidOperationException) { }

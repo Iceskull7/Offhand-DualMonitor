@@ -1494,6 +1494,10 @@ namespace Offhand.Companion
             DragTile(map, MapCenter(small), new Point(upperScreen.Left + small.Width / 2 + 6, upper.Y));
             if (tile(4).Slot.Bounds.Left != displays[3].Bounds.Left)
                 throw new Exception("A drop near the upper monitor's left edge must snap flush to that edge.");
+            var upperPlacement = tile(4).Slot.Bounds;
+            monitor(5).SelectedIndex = 2;
+            if (tile(4).Slot.Bounds != upperPlacement || tile(5).Slot.Bounds.IntersectsWith(tile(2).Slot.Bounds))
+                throw new Exception("Reassigning another client must make room on its destination and preserve the upper window.");
 
             click("CenterSides layout");
             ratio.SelectedIndex = 0;
@@ -1536,6 +1540,12 @@ namespace Offhand.Companion
             DragTile(map, MapCenter(fourth.Area), MapCenter(reserved[0].Area));
             if (tile(4).Slot.Bounds != fourth.Slot.Bounds)
                 throw new Exception("The planner accepted a multibox drop onto the reserved Offhand span.");
+            DragTile(map, MapCenter(fourth.Area), upper);
+            var custom = tile(4).Slot.Bounds;
+            selection.Select(clients[1]);
+            refresh();
+            if (client(1).SelectedIndex != 2 || tile(4).MonitorIndex != 3 || tile(4).Slot.Bounds != custom)
+                throw new Exception("Changing the Offhand client must preserve manual placements on unreserved displays.");
             offhand.Checked = false;
             if (scene().Any(t => t.Slot != null && t.Slot.IsOffhand))
                 throw new Exception("Turning off a planned span must release the two displays.");
