@@ -1518,9 +1518,6 @@ namespace Offhand.Companion
             ratio.SelectedIndex = 1;
             click("CenterSides layout");
             click("Select slot 1");
-            if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
-                CheckPlannerHover(planner, savePreview);
-            else savePreview();
             // A different running client may have been selected for Offhand in Setup.
             selection.Select(clients[2]);
             refresh();
@@ -1536,20 +1533,41 @@ namespace Offhand.Companion
                 client(1).SelectedIndex != 3 || client(3).SelectedIndex != 1 || client(1).Enabled || monitor(1).Enabled ||
                 scene().Any(t => t.Slot != null && !t.Slot.IsOffhand && t.MonitorIndex < 2))
                 throw new Exception("The Offhand planner must reserve both span displays and identify its main WoW client.");
+            // Exercise a narrower map and read both drag endpoints from this scene.
+            form.ClientSize = new Size(1060, 800);
+            refresh();
             var fourth = tile(4);
-            DragTile(map, MapCenter(fourth.Area), MapCenter(reserved[0].Area));
+            var locked = scene().First(t => t.Slot != null && t.Slot.IsOffhand);
+            var free = scene().Single(t => t.Slot == null && t.MonitorIndex == 3);
+            DragTile(map, MapCenter(fourth.Area), MapCenter(locked.Area));
             if (tile(4).Slot.Bounds != fourth.Slot.Bounds)
                 throw new Exception("The planner accepted a multibox drop onto the reserved Offhand span.");
-            DragTile(map, MapCenter(fourth.Area), upper);
+            DragTile(map, MapCenter(tile(4).Area), MapCenter(free.Area));
             var custom = tile(4).Slot.Bounds;
+            if (tile(4).MonitorIndex != 3 || !displays[3].Bounds.Contains(custom))
+                throw new Exception("Drop on the upper screen failed after resizing the map. Source " + fourth.Area +
+                    ", destination " + free.Area + ", actual " + custom + ", map " + map.ClientSize);
             selection.Select(clients[1]);
             refresh();
             if (client(1).SelectedIndex != 2 || tile(4).MonitorIndex != 3 || tile(4).Slot.Bounds != custom)
-                throw new Exception("Changing the Offhand client must preserve manual placements on unreserved displays.");
+                throw new Exception("Changing the Offhand client must preserve manual placements. Client " +
+                    client(1).SelectedIndex + ", placement before " + custom + ", after " + tile(4).Slot.Bounds);
             offhand.Checked = false;
             if (scene().Any(t => t.Slot != null && t.Slot.IsOffhand))
                 throw new Exception("Turning off a planned span must release the two displays.");
             Console.WriteLine("PASS: 4 monitors, 5 clients, 2 presets, ratio, swap, move, snap, resize and Offhand reservations.");
+
+            // The native hover check transfers focus to a second window. Run it
+            // after all capture-dependent gestures, with the full-size preview.
+            form.ClientSize = new Size(1540, 1000);
+            for (int i = 1; i <= 5; i++) client(i).SelectedIndex = i;
+            center.SelectedIndex = 0;
+            click("CenterSides layout");
+            click("Select slot 1");
+            refresh();
+            if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
+                CheckPlannerHover(planner, savePreview);
+            else savePreview();
         }
 
         private static void CheckMultiboxPage()
