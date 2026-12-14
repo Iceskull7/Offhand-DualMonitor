@@ -143,12 +143,15 @@ namespace Offhand.Companion
                 var squad = Json.Deserialize<MultiboxSquad>(record);
                 return squad != null && squad.Valid() ? squad : null;
             }
-            catch (ArgumentException) { }
-            catch (InvalidOperationException) { }
-            catch (FormatException) { }
-            catch (OverflowException) { }
-            catch (InvalidCastException) { }
-            return null;
+            catch (Exception ex) {
+                // .NET Framework's BaseNumberConverter wraps overflow and format
+                // errors in System.Exception. Mono reports the conversion error directly.
+                var cause = ex.GetBaseException();
+                if (ex is ArgumentException || ex is InvalidOperationException ||
+                    cause is FormatException || cause is OverflowException || cause is InvalidCastException)
+                    return null;
+                throw;
+            }
         }
     }
 }

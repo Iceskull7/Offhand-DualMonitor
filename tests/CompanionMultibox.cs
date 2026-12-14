@@ -230,9 +230,12 @@ namespace Offhand.Companion
                     copy.Members[0].Order == 1 && copy.Members[0].Restore(moved) == a,
                     "Repeated class failed to retain both launch positions and geometry for " + name);
             }
-            Check(MultiboxSquad.Read(record.Replace(first.ClassName, "Unknown")) == null &&
-                MultiboxSquad.Read(record.Replace("\"Version\":2", "\"Version\":3")) == null,
-                "Unexpected class or future squad format accepted.");
+            foreach (string invalid in new[] {
+                record.Replace(first.ClassName, "Unknown"), record.Replace("\"Version\":2", "\"Version\":3"),
+                record.Replace("\"Order\":1", "\"Order\":\"invalid\""), record.Replace("\"Left\":0", "\"Left\":4294967296")
+            })
+                Check(MultiboxSquad.Read(invalid) == null && MultiboxSquad.Read(record) != null,
+                    "A malformed class squad was accepted or prevented reading the next squad.");
             Console.WriteLine("PASS: squad validation, legacy names, class colors, duplicates, order, presets and display-relative edges.");
         }
 
