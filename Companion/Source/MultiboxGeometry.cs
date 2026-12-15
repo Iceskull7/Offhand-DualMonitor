@@ -43,11 +43,9 @@ namespace Offhand.Companion
 
         // A monitor directly above the main one may be slightly offset. Only consider
         // screens with a shared vertical span, and prefer the closest facing edge.
-        internal static int[] SideDisplays(IList<Rectangle> areas, int center)
+        private static int[] SideDisplays(IList<Rectangle> areas, Rectangle main)
         {
             int[] sides = { -1, -1 };
-            if (center < 0 || center >= areas.Count) return sides;
-            var main = areas[center];
             if (main.Width <= 0 || main.Height <= 0) return sides;
             for (int i = 0; i < areas.Count; i++)
             {
@@ -60,7 +58,7 @@ namespace Offhand.Companion
         }
 
         internal static Rectangle[] Preset(IList<Rectangle> areas, int center, int count,
-            PlannerPreset preset, PlannerFit fit)
+            PlannerPreset preset, PlannerFit fit, Rectangle? spannedMain = null)
         {
             if (count < 0 || count > 10) throw new ArgumentOutOfRangeException("count");
             if (count == 0) return new Rectangle[0];
@@ -68,23 +66,30 @@ namespace Offhand.Companion
                 throw new InvalidOperationException("Choose an available main display for this layout.");
             var main = areas[center];
             var result = new Rectangle[count];
+            // Offhand already owns slot 1. Keep the game display as the center
+            // of the two stacks, even though its rectangle is reserved in areas.
+            if (preset == PlannerPreset.CenterSides && spannedMain.HasValue &&
+                AddSides(result, 0, areas, spannedMain.Value, fit)) return result;
             result[0] = Fit(main, fit);
             if (count == 1) return result;
 
-            var sides = SideDisplays(areas, center);
-            if (preset == PlannerPreset.MainStrip || (sides[0] < 0 && sides[1] < 0))
-            {
+            if (preset == PlannerPreset.MainStrip || !AddSides(result, 1, areas, main, fit))
                 AddStrip(result, main, fit);
-                return result;
-            }
-
-            int leftCount = count / 2;
-            if (sides[0] < 0) leftCount = 0;
-            if (sides[1] < 0) leftCount = count - 1;
-            if (leftCount != 0) AddStack(result, 1, leftCount, areas[sides[0]], fit, true);
-            int rightCount = count - 1 - leftCount;
-            if (rightCount != 0) AddStack(result, 1 + leftCount, rightCount, areas[sides[1]], fit, false);
             return result;
+        }
+
+        private static bool AddSides(Rectangle[] result, int start, IList<Rectangle> areas, Rectangle main, PlannerFit fit)
+        {
+            var sides = SideDisplays(areas, main);
+            if (sides[0] < 0 && sides[1] < 0) return false;
+            int count = result.Length - start;
+            int leftCount = (count + 1) / 2;
+            if (sides[0] < 0) leftCount = 0;
+            if (sides[1] < 0) leftCount = count;
+            if (leftCount != 0) AddStack(result, start, leftCount, areas[sides[0]], fit, true);
+            int rightCount = count - leftCount;
+            if (rightCount != 0) AddStack(result, start + leftCount, rightCount, areas[sides[1]], fit, false);
+            return true;
         }
 
         private static void AddStack(Rectangle[] result, int start, int count, Rectangle area,

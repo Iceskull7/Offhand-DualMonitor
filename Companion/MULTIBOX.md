@@ -1,10 +1,18 @@
 # Offhand Multibox Companion
 
-**Version 1.2.0** adds saved squads with class names and WoW class colors. Switch between a duo, a trio and a full party without rebuilding your layout. Each squad remembers its launch order, monitors, window sizes and positions, aspect ratio, title bars, taskbar coverage and optional Offhand display pair.
-
-[See a five-client squad on the monitor map](https://github.com/Iceskull7/Offhand-DualMonitor/releases/download/v1.2.0/multibox-planner.png)
+**Version 1.2.1** assigns WoW windows by launch order without requiring a saved squad. With **Center + sides**, adding an Offhand workspace above your main display keeps both side stacks in place.
 
 Download the portable ZIP and `checksums-sha256.txt` from the same release. Compare the output of `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell with the checksum. Exit the old Companion from the tray, extract the ZIP and open `Offhand.exe`. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
+
+## Start clients one at a time
+
+1. Open **Multibox** and select **Automatic · launch order**. This is the default unless you previously selected a saved squad or explicitly chose **Manual selection**.
+2. Start the client you want in the main window first. Already running clients count, oldest first. The list grows with each launch up to ten clients. You can also pick a fixed count such as **5**. After two launches, slots 1 and 2 show **Running** and the three remaining slots show **Waiting**.
+3. For three monitors in a row and one above, choose **Center + sides** and the middle monitor as **Main monitor**. To add Offhand, enable **Use Offhand span** and check that **Mainhand** is the middle display and **Offhand** is the upper one. Choose **Span Offhand** for slot 1. The side clients keep their window positions.
+4. Choose **Apply layout** when ready. This places the assigned windows outside the span. Assignment alone leaves the windows in place. If you launch more clients, apply again.
+5. To continue playing with the Companion completely closed, enable **Keep layout after Exit Companion** and use **Exit Companion**. Existing windows keep their positions. To place newly launched windows, reopen the Companion.
+
+The Companion uses the Windows process start time. It does not infer a running window's Battle.net account or class from shared account folders. Matching clients sends no keys or clicks to WoW.
 
 ## Save a squad
 
@@ -21,7 +29,7 @@ If you use **Use Offhand span**, start the Offhand client first. Choose **Span O
 
 ## Arrange clients manually
 
-1. Start WoW in windowed mode. Open **Multibox**, choose the total number of clients and assign each running window under **Clients & monitors**.
+1. Start WoW in windowed mode. In **Multibox**, choose **Manual selection** under **Squad**, then choose the total number of clients and assign each running window under **Clients & monitors**.
 2. Select your **Main monitor**. With five clients, **Center + sides** puts slot 1 in the middle and stacks two windows on each side, aligned toward the center. A display above the main screen stays free. **Main + strip** puts one large window above four smaller ones on the chosen screen. **Grid**, **Rows** and **Columns** divide each monitor according to your assignments.
 3. Choose **16:9** or **4:3** to keep a fixed window shape. **Fill available space** uses the entire tile. For a 2560 × 1440 side monitor, a pair of 16:9 windows measures 1280 × 720 each. With Fill, each gets 2560 × 720. Select **Remove Title Bars** to give the game the exact area shown. WoW's UI scale and addon settings also affect which elements fit.
 4. Drag a numbered window onto free space to move it, or drag a corner to resize it. Edges snap to nearby windows and display boundaries. Drop window 4 in the center of window 3 to exchange their positions. Press **Esc** during a drag to cancel. Choose a preset again to reset manual positions.

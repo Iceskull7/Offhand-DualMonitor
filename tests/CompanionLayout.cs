@@ -1298,6 +1298,7 @@ namespace Offhand.Companion
                 var timer = (Timer)type.GetField("monitorTimer", flags).GetValue(form);
                 if (timer != null) timer.Stop();
                 One<Button>(form, button => button.AccessibleName == "Multibox tab").PerformClick();
+                UseManualSelection(form);
                 var apply = One<Button>(form, button => button.Text == "Apply layout");
                 var restore = One<Button>(form, button => button.Text == "Restore windows");
                 var status = One<Label>(form, label => label.AccessibleName == "Window layout result");
@@ -1421,6 +1422,114 @@ namespace Offhand.Companion
             return SquadTiles(form).OrderBy(t => t.Number).Select(t => t.Bounds).ToArray();
         }
 
+        private static void UseManualSelection(CompanionForm form)
+        {
+            var picker = One<ComboBox>(form, box => box.AccessibleName == "Squad");
+            picker.SelectedItem = "Manual selection";
+            if (picker.Text != "Manual selection" || !One<ComboBox>(form, box => box.AccessibleName == "Client for slot 1").Enabled)
+                throw new Exception("Manual selection must unlock the individual client pickers.");
+        }
+
+        private static void CheckAutomaticPlan(CompanionForm form, Control planner)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var type = typeof(CompanionForm);
+            var selection = (WoWClientSelection)type.GetField("clientSelection", flags).GetValue(form);
+            var displays = FourDisplays(false);
+            type.GetField("uiDisplays", flags).SetValue(form, displays);
+            type.GetField("remoteState", flags).SetValue(form, RemoteDesktop.State.Local);
+            Func<string, ComboBox> picker = name => One<ComboBox>(planner, c => c.AccessibleName == name);
+            if (picker("Squad").Text != "Automatic · launch order")
+                throw new Exception("A fresh installation must bind by launch time without first saving a squad.");
+
+            // Both the PID order and the order in which the windows are found disagree with launch time.
+            var launches = Enumerable.Range(1, 6).Select(i =>
+                new WoWClientWindow(40000 - i, i, new IntPtr(500 + i), "World of Warcraft", "Wow")).ToArray();
+            // The planner may also be opened after both processes already have a window.
+            using (var openedLate = new CompanionForm()) {
+                var running = new List<WoWClientWindow> { launches[1], launches[0] };
+                type.GetField("uiDisplays", flags).SetValue(openedLate, displays);
+                type.GetField("knownClients", flags).SetValue(openedLate, running);
+                type.GetMethod("RefreshMultiboxRows", flags).Invoke(openedLate, new object[] { running, null });
+                var first = SquadTiles(openedLate).Single(tile => tile.Number == 1);
+                var rows = (System.Collections.IList)type.GetField("plannerSlots", flags).GetValue(openedLate);
+                if (rows.Count != 2 || first.Bounds != displays[1].Bounds ||
+                    !launches[0].SameWindow((WoWClientWindow)rows[0].GetType().GetField("Client", flags).GetValue(rows[0])))
+                    throw new Exception("Opening Multibox after both launches must put the oldest window in the center.");
+            }
+            Action<int, int> scan = (running, count) => {
+                var clients = launches.Take(running).Reverse().ToList();
+                type.GetField("knownClients", flags).SetValue(form, clients);
+                type.GetMethod("RefreshClientPicker", flags).Invoke(form, new object[] { clients, selection.Current, running > 0 });
+                var slots = (System.Collections.IList)type.GetField("plannerSlots", flags).GetValue(form);
+                if (slots.Count != count)
+                    throw new Exception("Expected " + count + " slots for " + running + " launches, found " + slots.Count);
+                for (int i = 0; i < count; i++) {
+                    var actual = (WoWClientWindow)slots[i].GetType().GetField("Client", flags).GetValue(slots[i]);
+                    var row = picker("Client for slot " + (i + 1));
+                    if ((i < running ? !launches[i].SameWindow(actual) : actual != null) || row.Enabled ||
+                        row.Text != "Client " + (i + 1) + (i < running ? " · Running" : " · Waiting"))
+                        throw new Exception("Wrong automatic binding or label for launch " + (i + 1) + ": " + row.Text);
+                }
+                if (SquadTiles(form).Any(t => t.Label.Contains("PID")))
+                    throw new Exception("The map still requires recognizing clients by PID in automatic mode.");
+            };
+            selection.Select(null);
+            scan(0, 1);
+            scan(1, 1);
+            scan(2, 2);
+            scan(0, 2);
+            One<Button>(planner, b => b.AccessibleName == "Slot count 5").PerformClick();
+            One<Button>(planner, b => b.AccessibleName == "CenterSides layout").PerformClick();
+            scan(1, 5);
+            selection.Select(launches[1]); // An unrelated Setup selection must not win over the first launch.
+            scan(2, 5);
+            var preset = SquadPositions(form);
+            if (preset.Length != 5 || preset[0] != displays[1].Bounds ||
+                !preset.Skip(1).Take(2).All(displays[0].Bounds.Contains) || !preset.Skip(3).All(displays[2].Bounds.Contains) ||
+                !One<Button>(planner, b => b.Text == "Apply layout").Enabled)
+                throw new Exception("Two clients must be applicable in the five-slot plan with slot 1 on the primary display.");
+
+            CheckCenterAndUpper(form, 1, launches[0], () => scan(2, 5));
+            var moved = new Rectangle(-1920, 60, 960, 540);
+            type.GetMethod("MovePlannerSlot", flags).Invoke(form, new object[] { 2, 0, moved });
+            if (SquadPositions(form)[1] != moved) throw new Exception("Could not stage a custom side slot.");
+            CheckCenterAndUpper(form, 1, launches[0], () => scan(2, 5));
+            scan(6, 5);
+            selection.Select(null);
+            Console.WriteLine("PASS: automatic launch order, growing and fixed slots, pending clients, primary + upper span and unchanged side windows.");
+        }
+
+        private static void CheckCenterAndUpper(CompanionForm form, int center, WoWClientWindow owner, Action refresh)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            Func<string, ComboBox> picker = name => One<ComboBox>(form, c => c.AccessibleName == name);
+            var span = One<CheckBox>(form, box => box.AccessibleName == "Use Offhand span");
+            var main = picker("Main monitor");
+            var workspace = picker("Offhand workspace display");
+            var before = SquadPositions(form);
+            if (span.Checked || main.SelectedIndex != center || before.Length != 5)
+                throw new Exception("Expected a centered five-slot plan before enabling Offhand.");
+            span.Checked = true;
+            for (int pass = 0; pass < 2; pass++) {
+                if (pass == 1) {
+                    workspace.SelectedIndex = center == 0 ? 2 : 1; // Temporarily reserve the left side, then change back.
+                    workspace.SelectedIndex = 4;
+                }
+                refresh();
+                var tiles = SquadTiles(form);
+                if (main.SelectedIndex != center || picker("Offhand main display").SelectedIndex != center + 1 || workspace.SelectedIndex != 4 ||
+                    !tiles.Where(t => t.IsOffhand).Select(t => t.MonitorIndex).OrderBy(i => i).SequenceEqual(new[] { center, 3 }) ||
+                    !tiles.Where(t => !t.IsOffhand).OrderBy(t => t.Number).Select(t => t.Bounds).SequenceEqual(before.Skip(1)) ||
+                    !owner.SameWindow((WoWClientWindow)typeof(CompanionForm).GetProperty("PlannerSpanClient", flags).GetValue(form, null)) ||
+                    picker("Offhand client").Text.Contains("PID"))
+                    throw new Exception("Center + upper Offhand changed the main client or side slots for " + picker("Squad").Text + ", pass " + pass);
+            }
+            span.Checked = false;
+            if (!SquadPositions(form).SequenceEqual(before) || main.SelectedIndex != center)
+                throw new Exception("Disabling Offhand lost the original layout for " + picker("Squad").Text);
+        }
+
         private static void CheckSquadBindings(CompanionForm form, string[] classes, params WoWClientWindow[] expected)
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1456,7 +1565,7 @@ namespace Offhand.Companion
                 scan(new WoWClientWindow[0]);
                 CheckSquadBindings(form, characters);
                 var picker = One<ComboBox>(form, box => box.AccessibleName == "Squad");
-                if (picker.Text != "Raid" || picker.Items.Count != 3 || !picker.Items.Contains("Duo") ||
+                if (picker.Text != "Raid" || picker.Items.Count != 4 || !picker.Items.Contains("Duo") ||
                     One<Button>(form, button => button.Text == "Apply layout").Enabled || !SquadPositions(form).SequenceEqual(saved))
                     throw new Exception("Reopening without WoW lost the active squad, a saved profile or a custom placement.");
 
@@ -1525,7 +1634,7 @@ namespace Offhand.Companion
                 throw new Exception("The saved Offhand pair must use the first launch, even with other WoW clients open.");
             delete();
             selection.Select(clients[0]);
-            if (span.Checked || picker.Items.Count != 2 || picker.Items.Contains("Duo"))
+            if (span.Checked || picker.Items.Count != 3 || picker.Items.Contains("Duo"))
                 throw new Exception("Deleting a squad must clear its Offhand draft and preserve the other squad.");
             load("Raid");
             delete();
@@ -1534,10 +1643,10 @@ namespace Offhand.Companion
             var settings = PreferenceFile.Read(path);
             if (settings.ContainsKey(MultiboxSquad.Last) || settings.Keys.Any(k => k.StartsWith(MultiboxSquad.Prefix, StringComparison.Ordinal)))
                 throw new Exception("Deleted squads or their last selection survived on disk.");
-            if (picker.Items.Count != 1 || picker.SelectedIndex != 0 || !clients.Select(c => c.DisplayName).SequenceEqual(originalNames) ||
-                SquadTiles(form).Any(t => raid.Any(t.Label.Contains)) ||
-                !One<ComboBox>(form, box => box.AccessibleName == "Client for slot 1").Enabled)
+            if (picker.Items.Count != 2 || picker.Text != "Automatic · launch order" || !clients.Select(c => c.DisplayName).SequenceEqual(originalNames) ||
+                SquadTiles(form).Any(t => raid.Any(t.Label.Contains)))
                 throw new Exception("Squad deletion left a stale selection or changed manual client names.");
+            UseManualSelection(form);
             Console.WriteLine("PASS: saved 5- and 2-client squads, editing, Offhand, custom positions, restart, launch order, gaps and deletion.");
         }
 
@@ -1564,6 +1673,21 @@ namespace Offhand.Companion
                 throw new Exception("Save as did not select the new squad: " + name);
         }
 
+        private static List<MonitorSelection.Display> FourDisplays(bool centerFirst)
+        {
+            var displays = new List<MonitorSelection.Display> {
+                PlannerDisplay(centerFirst ? 1 : 2, "Center", 0, 2560), PlannerDisplay(centerFirst ? 2 : 1, "Left", -2560, 2560),
+                PlannerDisplay(3, "Right", 2560, 2560), PlannerDisplay(4, "Upper", 320, 1920)
+            };
+            for (int i = 0; i < displays.Count; i++) {
+                var display = displays[i];
+                display.Primary = i == 0;
+                display.Bounds = new Rectangle(display.Bounds.X, i == 3 ? -1080 : 0, display.Bounds.Width, i == 3 ? 1080 : 1440);
+                display.WorkArea = Rectangle.FromLTRB(display.Bounds.Left, display.Bounds.Top, display.Bounds.Right, display.Bounds.Bottom - 48);
+            }
+            return displays.OrderBy(display => display.Index).ToList();
+        }
+
         private static void CheckFiveClientPlan(CompanionForm form, Control planner, Action savePreview)
         {
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1573,15 +1697,7 @@ namespace Offhand.Companion
                 int number = clients.Count + 1;
                 clients.Add(new WoWClientWindow(10000 + number, number, new IntPtr(500 + number), name, "Wow"));
             }
-            var displays = new List<MonitorSelection.Display> {
-                PlannerDisplay(1, "Center", 0, 2560), PlannerDisplay(2, "Left", -2560, 2560),
-                PlannerDisplay(3, "Right", 2560, 2560), PlannerDisplay(4, "Upper", 320, 1920)
-            };
-            for (int i = 0; i < displays.Count; i++) {
-                var display = displays[i];
-                display.Bounds = new Rectangle(display.Bounds.X, i == 3 ? -1080 : 0, display.Bounds.Width, i == 3 ? 1080 : 1440);
-                display.WorkArea = Rectangle.FromLTRB(display.Bounds.Left, display.Bounds.Top, display.Bounds.Right, display.Bounds.Bottom - 48);
-            }
+            var displays = FourDisplays(true);
             var selection = (WoWClientSelection)typeof(CompanionForm).GetField("clientSelection", flags).GetValue(form);
             selection.Select(clients[0]);
             var refreshPicker = typeof(CompanionForm).GetMethod("RefreshClientPicker", flags);
@@ -1741,7 +1857,9 @@ namespace Offhand.Companion
             click("Save squad layout");
             var squads = One<ComboBox>(form, box => box.AccessibleName == "Squad");
             squads.SelectedItem = "Dungeon";
+            CheckCenterAndUpper(form, 0, clients[0], refresh);
             CheckSquadBindings(form, names, clients.ToArray());
+            click("Save squad layout");
             squads.SelectedItem = "Trio";
             CheckSquadBindings(form, trio, clients.Take(3).ToArray());
             if (!swapped.SequenceEqual(SquadPositions(form)))
@@ -1755,6 +1873,7 @@ namespace Offhand.Companion
             typeof(CompanionForm).GetMethod("DeleteSquad", flags).Invoke(form, null);
             squads.SelectedItem = "Trio";
             typeof(CompanionForm).GetMethod("DeleteSquad", flags).Invoke(form, null);
+            UseManualSelection(form);
         }
 
         private static void CheckMultiboxPage()
@@ -1775,6 +1894,8 @@ namespace Offhand.Companion
                 form.ClientSize = new Size(1280, 900);
                 Application.DoEvents();
                 var planner = One<TableLayoutPanel>(form, panel => panel.AccessibleName == "Multibox window layouts");
+                CheckAutomaticPlan(form, planner);
+                UseManualSelection(form);
                 var multiboxNames = One<Button>(planner, button => button.AccessibleName == "Edit character names");
                 if (setupNames.Visible || !multiboxNames.Visible)
                     throw new Exception("Both the main client selector and the Multibox planner must expose the name editor.");

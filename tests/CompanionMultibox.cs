@@ -88,6 +88,12 @@ namespace Offhand.Companion
                             "Aspect fit lost precision.");
                     covered += (long)tile.Width * tile.Height;
                 }
+                if (preset == PlannerPreset.CenterSides) {
+                    var reserved = new[] { screens[0], Rectangle.Empty, Rectangle.Empty, screens[3] };
+                    var sides = MultiboxGeometry.Preset(reserved, 0, count - 1, preset, fit, screens[2]);
+                    for (int i = 0; i < sides.Length; i++)
+                        Check(sides[i] == tiles[i + 1], "A center + upper span moved a side tile for " + count + " clients, " + fit);
+                }
                 long expected = screens[2].Width * screens[2].Height;
                 if (preset == PlannerPreset.CenterSides && count >= 2) expected += screens[3].Width * screens[3].Height;
                 if (preset == PlannerPreset.CenterSides && count >= 3) expected += screens[0].Width * screens[0].Height;

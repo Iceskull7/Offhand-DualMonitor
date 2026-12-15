@@ -8,8 +8,13 @@ namespace Offhand.Companion
     public partial class CompanionForm
     {
         private readonly Dictionary<string, MultiboxSquad> squads = new Dictionary<string, MultiboxSquad>();
+        private const string AutomaticMode = "Automatic · launch order";
+        private const string ManualMode = "Manual selection";
         private string squadKey;
         private MultiboxLaunchOrder squadLaunches;
+        // A saved squad adds classes and geometry to the same launch-order
+        // matcher used by the default, unnamed plan.
+        private bool LaunchOrderActive { get { return squadLaunches != null; } }
         private ComboBox squadPicker;
         private Button squadSave, squadEdit, squadDelete, manualNames;
         private Label squadStatus;
@@ -36,6 +41,14 @@ namespace Offhand.Companion
             return SquadClasses.ColorFor(SquadClass(index));
         }
 
+        private Color LaunchLabelColor(int index)
+        {
+            if (!LaunchOrderActive || index >= plannerSlots.Count) return Color.Empty;
+            Color accent = SquadAccent(index);
+            if (!accent.IsEmpty) return SquadClasses.TextColor(accent);
+            return plannerSlots[index].Client == null ? PlannerMuted : PlannerText;
+        }
+
         private Control CreateSquadBar()
         {
             var bar = PlannerColumns(100);
@@ -56,7 +69,7 @@ namespace Offhand.Companion
             squadPicker.Margin = new Padding(0, 3, 5, 0);
             squadPicker.SelectedIndexChanged += (sender, args) => {
                 if (squadPickerUpdating || squadPicker.SelectedIndex < 0) return;
-                var name = squadPicker.SelectedIndex == 0 ? null : squadPicker.SelectedItem as string;
+                var name = squadPicker.SelectedIndex < 2 ? null : squadPicker.SelectedItem as string;
                 try {
                     if (squadDirty && MessageBox.Show(this, "Discard the unsaved layout changes for " +
                         squads[squadKey].Name + "?", "Switch squad", MessageBoxButtons.YesNo,
@@ -64,7 +77,8 @@ namespace Offhand.Companion
                         UpdateSquadPicker();
                         return;
                     }
-                    LoadSquad(name);
+                    if (squadPicker.SelectedIndex == 1) SwitchSquad(null, false, true);
+                    else LoadSquad(name);
                 }
                 catch (Exception ex) {
                     UpdateSquadPicker();
@@ -118,7 +132,16 @@ namespace Offhand.Companion
             string last;
             if (appSettings.TryGetValue(MultiboxSquad.Last, out last) && squads.ContainsKey(last) &&
                 !ChangingSquadBlocked()) ActivateSquad(last);
-            else UpdateSquadPicker();
+            else {
+                if (last != ManualMode) {
+                    squadLaunches = new MultiboxLaunchOrder(plannerSlots.Count);
+                    BindSquadClients();
+                    if (plannerDisplays.Count > 1 && !plannerPreset.HasValue)
+                        SelectPlannerLayout("CenterSides");
+                    FillPlannerChoices();
+                }
+                UpdateSquadPicker();
+            }
         }
 
         private string SquadKeyFor(string name)
@@ -131,7 +154,8 @@ namespace Offhand.Companion
         private bool SquadNameTaken(string name, bool saveAs)
         {
             string existing = SquadKeyFor(name);
-            return string.Equals(name, "Manual selection", StringComparison.OrdinalIgnoreCase) ||
+            return string.Equals(name, ManualMode, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, AutomaticMode, StringComparison.OrdinalIgnoreCase) ||
                 (existing != null && (saveAs || existing != squadKey));
         }
 
@@ -143,9 +167,11 @@ namespace Offhand.Companion
                 foreach (var squad in squads.Values) names.Add(squad.Name);
                 names.Sort(StringComparer.CurrentCultureIgnoreCase);
                 squadPicker.Items.Clear();
-                squadPicker.Items.Add("Manual selection");
+                squadPicker.Items.Add(AutomaticMode);
+                squadPicker.Items.Add(ManualMode);
                 foreach (var name in names) squadPicker.Items.Add(name);
-                squadPicker.SelectedIndex = SquadActive ? names.IndexOf(squads[squadKey].Name) + 1 : 0;
+                squadPicker.SelectedIndex = SquadActive ? names.IndexOf(squads[squadKey].Name) + 2 :
+                    LaunchOrderActive ? 0 : 1;
             }
             finally { squadPickerUpdating = false; }
         }
@@ -153,13 +179,15 @@ namespace Offhand.Companion
         private void UpdateSquadStatus()
         {
             squadSave.Enabled = squadEdit.Enabled = squadDelete.Enabled = SquadActive;
-            manualNames.Visible = !SquadActive;
-            string text = "Choose a layout, then Save as… to choose classes in launch order.";
-            if (SquadActive) {
+            manualNames.Visible = !LaunchOrderActive;
+            string text = "Choose each client below or select Automatic to match windows by launch order.";
+            if (LaunchOrderActive) {
                 int ready = plannerSlots.FindAll(slot => slot.Client != null).Count;
                 int extra = plannerClients.Count - ready;
-                text = ready + "/" + plannerSlots.Count + " running  ·  Start WoW in numbered order. Drag tiles to change positions.";
-                if (squads[squadKey].Version == 1) text += "  ·  Choose Edit… to assign classes";
+                text = ready + "/" + plannerSlots.Count + " running  ·  " + (SquadActive
+                    ? "Start WoW in numbered order. Drag tiles to change positions."
+                    : "First launch gets slot 1. Save as… adds classes to this layout.");
+                if (SquadActive && squads[squadKey].Version == 1) text += "  ·  Choose Edit… to assign classes";
                 if (extra > 0) text += "  ·  " + extra + " unassigned";
                 if (squadDirty) text += "  ·  Unsaved changes";
             }
@@ -276,28 +304,31 @@ namespace Offhand.Companion
             if (SquadActive) SwitchSquad(null, true);
         }
 
-        private void SwitchSquad(string key, bool delete)
+        private void SwitchSquad(string key, bool delete, bool manual = false)
         {
             if (ChangingSquadBlocked()) throw new InvalidOperationException("Restore Offhand before switching squads.");
             var next = new Dictionary<string, string>(appSettings);
             if (key != null) next[MultiboxSquad.Last] = key;
+            else if (manual) next[MultiboxSquad.Last] = ManualMode;
             else next.Remove(MultiboxSquad.Last);
             if (delete) next.Remove(squadKey);
             PreferenceFile.Write(configPath, next);
             appSettings = next;
             if (delete) squads.Remove(squadKey);
-            ActivateSquad(key);
+            ActivateSquad(key, manual);
         }
 
-        private void ActivateSquad(string key)
+        private void ActivateSquad(string key, bool manual = false)
         {
             bool sameRoster = key != null && key == squadKey && plannerSlots.Count == squads[key].Members.Length;
             squadLoading = true;
             try {
+                bool leavingSquad = SquadActive;
                 squadKey = key;
                 if (key == null) {
-                    squadLaunches = null;
-                    ResetSquadSpan();
+                    squadLaunches = manual ? null : new MultiboxLaunchOrder(plannerSlots.Count);
+                    if (LaunchOrderActive) BindSquadClients();
+                    if (leavingSquad) ResetSquadSpan();
                     string saved;
                     multiboxFullMonitor.Checked = !appSettings.TryGetValue(FullMonitorKey, out saved) ||
                         !string.Equals(saved, bool.FalseString, StringComparison.OrdinalIgnoreCase);
