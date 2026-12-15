@@ -1495,6 +1495,23 @@ namespace Offhand.Companion
             type.GetMethod("MovePlannerSlot", flags).Invoke(form, new object[] { 2, 0, moved });
             if (SquadPositions(form)[1] != moved) throw new Exception("Could not stage a custom side slot.");
             CheckCenterAndUpper(form, 1, launches[0], () => scan(2, 5));
+            var autoHide = One<CheckBox>(planner, box => box.Text == "Auto-hide all Windows taskbars");
+            if (autoHide.AutoCheck || (Environment.OSVersion.Platform == PlatformID.Win32NT &&
+                (!autoHide.Enabled || autoHide.Checked != MultiboxTaskbar.ReadAutoHide())))
+                throw new Exception("Taskbar auto-hide must reflect the actual Windows setting.");
+            var span = One<CheckBox>(planner, box => box.AccessibleName == "Use Offhand span");
+            span.Checked = true;
+            var positions = SquadPositions(form);
+            var unreserved = FourDisplays(false);
+            foreach (var display in unreserved) display.WorkArea = display.Bounds;
+            foreach (var configuration in new[] { unreserved, displays }) {
+                type.GetMethod("RefreshDisplayControls", flags).Invoke(form, new object[] { configuration, false });
+                scan(2, 5);
+                if (!SquadPositions(form).SequenceEqual(positions) || picker("Offhand workspace display").SelectedIndex != 4 ||
+                    !MonitorSelection.SameDisplays((List<MonitorSelection.Display>)type.GetField("plannerDisplays", flags).GetValue(form), configuration))
+                    throw new Exception("Changing taskbar reservations lost custom side tiles, the upper span or the new work area.");
+            }
+            span.Checked = false;
             scan(6, 5);
             selection.Select(null);
             Console.WriteLine("PASS: automatic launch order, growing and fixed slots, pending clients, primary + upper span and unchanged side windows.");

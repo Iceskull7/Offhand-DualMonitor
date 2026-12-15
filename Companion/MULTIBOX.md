@@ -1,6 +1,12 @@
 # Offhand Multibox Companion
 
-**Version 1.2.1** assigns WoW windows by launch order without requiring a saved squad. With **Center + sides**, adding an Offhand workspace above your main display keeps both side stacks in place.
+**Version 1.2.2** fixes taskbar overlap for stacked borderless clients on side monitors. The planner also keeps your custom positions and Offhand display selection when the Windows taskbar changes size or visibility.
+
+## Taskbars on side monitors
+
+1. Under **Multibox → Window settings**, select **Use full monitor (cover taskbar)** and **Remove Title Bars**, then choose **Apply layout**. With two stacked clients per side, the lower windows now request fullscreen presentation from Windows when they extend into the taskbar area. The upper windows keep their size and position.
+2. Windows controls taskbar visibility as focus changes. If you also want the bars hidden over exposed desktop space or while another client is active, enable **Auto-hide all Windows taskbars**. Move the pointer to the screen edge to reveal a bar.
+3. Auto-hide is a **Windows setting for all apps and monitors**. Only this checkbox changes it in the Companion. It takes effect immediately and stays set after **Exit Companion**, independently of **Keep layout after Exit Companion**. Clear the same checkbox to turn it off, or change it in Windows under **Settings → Personalization → Taskbar**.
 
 Download the portable ZIP and `checksums-sha256.txt` from the same release. Compare the output of `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell with the checksum. Exit the old Companion from the tray, extract the ZIP and open `Offhand.exe`. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
 

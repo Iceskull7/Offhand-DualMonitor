@@ -65,6 +65,14 @@ namespace Offhand.Companion
             throw new Exception("Synthetic WoW window did not appear.");
         }
 
+        // Model the two inward-facing tiles on a side monitor, including on runners
+        // where the actual taskbar is on another edge or already auto-hidden.
+        private static Rectangle[] SideStack(Rectangle display)
+        {
+            var column = Rectangle.FromLTRB(display.Left + display.Width / 2, display.Top, display.Right, display.Bottom);
+            return MultiboxWindows.Slots(column, 2, MultiboxLayout.Rows);
+        }
+
         private static void RunController(string mode, int firstPid, int otherPid)
         {
             using (var first = Process.GetProcessById(firstPid))
@@ -80,10 +88,12 @@ namespace Offhand.Companion
                     // The Windows shell has no getter for MarkFullscreenWindow. Observe the actual
                     // production callback, including any clear, without replacing the shell operation.
                     int markCalls = 0, clears = 0;
+                    bool stacked = mode == "--keep-stack" || mode == "--resume-stack";
                     var presenter = typeof(MultiboxWindows).GetField("markFullscreen", Members);
                     var native = (Action<IntPtr, bool>)presenter.GetValue(windows);
                     presenter.SetValue(windows, (Action<IntPtr, bool>)delegate(IntPtr hwnd, bool enabled) {
                         Check(hwnd == a.Handle || hwnd == b.Handle, "Shell notification for an unrelated HWND.");
+                        if (stacked) Check(hwnd == b.Handle, "Only the bottom tile overlaps the taskbar strip.");
                         native(hwnd, enabled);
                         markCalls++;
                         if (!enabled) clears++;
@@ -93,7 +103,38 @@ namespace Offhand.Companion
                     Check(found.Exists(a.SameWindow) && found.Exists(b.SameWindow), "Live client discovery missed a fixture window.");
                     var monitor = Screen.PrimaryScreen;
                     var tile = MultiboxWindows.Slots(monitor.WorkingArea, 2, MultiboxLayout.Columns)[1];
-                    if (mode == "--keep")
+                    if (stacked)
+                    {
+                        var display = monitor.Bounds;
+                        var stack = SideStack(display);
+                        var work = Rectangle.FromLTRB(display.Left, display.Top, display.Right, display.Bottom - 36);
+                        if (mode == "--keep-stack")
+                        {
+                            Call(form, "SetKeepMultiboxLayoutOnExit", true);
+                            windows.Apply(a, stack[0], true, display, work);
+                            windows.Apply(b, stack[1], true, display, work);
+                            Check(markCalls == 1 && clears == 0, "The lower tile did not acquire its shell mark.");
+                            Call(form, "SaveRetainedMultiboxChanges");
+                        }
+                        else
+                        {
+                            Check(markCalls == 0 && windows.HasChanges(a) && windows.HasChanges(b)
+                                && beforeA.Equals(Frame.Read(a.Handle)) && beforeB.Equals(Frame.Read(b.Handle)),
+                                "Reopening changed a retained side tile or failed to import its original.");
+                            windows.Apply(a, stack[0], true, display, work);
+                            windows.Apply(b, stack[1], true, display, work);
+                            Check(markCalls == 0, "Reapplying the imported side stack repeated a shell notification.");
+                            windows.Apply(b, stack[1], true);
+                            Check(markCalls == 1 && clears == 1 && Frame.Read(b.Handle).Client == stack[1],
+                                "Disabling taskbar coverage without moving a tile did not release its mark.");
+                            windows.Apply(b, stack[1], true, display, work);
+                            Check(markCalls == 2 && clears == 1, "The lower tile did not reacquire its mark.");
+                            Call(form, "RestoreMultiboxSession");
+                            Check(markCalls == 3 && clears == 2 && !windows.HasChanges(a) && !windows.HasChanges(b),
+                                "Restoring the stack did not clear the lower tile's mark and both original records.");
+                        }
+                    }
+                    else if (mode == "--keep")
                     {
                         Call(form, "SetKeepMultiboxLayoutOnExit", true);
                         Check(string.IsNullOrEmpty(windows.Apply(a, monitor.Bounds, true, monitor.Bounds)) && markCalls == 1,
@@ -138,8 +179,8 @@ namespace Offhand.Companion
                     form.FormClosed += (s, e) => { closed = true; };
                     Call(form, "ExitApplication");
                     Check(closed, "The controller failed to close through the normal tray Exit command.");
-                    if (mode == "--keep")
-                        Check(markCalls == 1 && clears == 0, "Keeping a full-monitor window at exit must retain its shell mark.");
+                    if (mode == "--keep" || mode == "--keep-stack")
+                        Check(markCalls == 1 && clears == 0, "Keeping the layout at exit must retain its shell mark.");
                 }
             }
         }
@@ -178,6 +219,20 @@ namespace Offhand.Companion
                 var a = TestClient(children[0], root);
                 var b = TestClient(children[1], root);
                 Frame original = Frame.Read(a.Handle);
+                Frame originalB = Frame.Read(b.Handle);
+                Worker(root, "--keep-stack", children[0], children[1]);
+                var tiles = SideStack(Screen.PrimaryScreen.Bounds);
+                var upper = Frame.Read(a.Handle);
+                var lower = Frame.Read(b.Handle);
+                const int Topmost = 0x0008;
+                Check(upper.Client == tiles[0] && upper.Outer == tiles[0] && lower.Client == tiles[1] && lower.Outer == tiles[1]
+                    && ((upper.ExtendedStyle ^ original.ExtendedStyle) & Topmost) == 0
+                    && ((lower.ExtendedStyle ^ originalB.ExtendedStyle) & Topmost) == 0,
+                    "The retained side stack lost its exact tile bounds or changed the always-on-top style.");
+                Worker(root, "--resume-stack", children[0], children[1]);
+                Check(original.Equals(Frame.Read(a.Handle)) && originalB.Equals(Frame.Read(b.Handle)),
+                    "Restoring the retained side stack did not return both windows to their original frames and positions.");
+                Console.WriteLine("PASS: bottom tile taskbar mark, retained stack, unchanged topmost styles and exact restore.");
                 Worker(root, "--keep", children[0], children[1]);
                 Check(Frame.Read(a.Handle).Client == Screen.PrimaryScreen.Bounds && !original.Equals(Frame.Read(a.Handle))
                     && Frame.Read(b.Handle).Client == MultiboxWindows.Slots(Screen.PrimaryScreen.WorkingArea, 2, MultiboxLayout.Columns)[1],
@@ -213,7 +268,8 @@ namespace Offhand.Companion
                 {
                     using (var testWindow = new Form { Text = "Synthetic WoW", Size = new Size(420, 290) }) Application.Run(testWindow);
                 }
-                else if (args.Length == 3 && (args[0] == "--keep" || args[0] == "--resume" || args[0] == "--default"))
+                else if (args.Length == 3 && (args[0] == "--keep" || args[0] == "--resume" || args[0] == "--default"
+                    || args[0] == "--keep-stack" || args[0] == "--resume-stack"))
                     RunController(args[0], int.Parse(args[1]), int.Parse(args[2]));
                 else if (Environment.OSVersion.Platform == PlatformID.Win32NT) Run();
                 else Console.WriteLine("SKIP: the exit/reopen fixture requires native Windows HWNDs.");

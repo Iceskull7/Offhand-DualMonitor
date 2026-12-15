@@ -284,7 +284,7 @@ namespace Offhand.Companion
                     string.Join(",", checkedIndices) + "/" + chkSingleSplit.Checked + "/" + IsCustomSelection();
                 bool suggest = toggled && PlannerSpanEnabled && !active && !IsCustomSelection() && !chkSingleSplit.Checked &&
                     (!SquadActive || (squadSpanMain == null && squadSpanWorkspace == null));
-                if (suggest || activeChanged || !MonitorSelection.SameDisplays(spanPickerDisplays, plannerDisplays) || spanSetupSelection != setup) {
+                if (suggest || activeChanged || !MonitorSelection.SameDisplays(spanPickerDisplays, plannerDisplays, false) || spanSetupSelection != setup) {
                     spanSetupSelection = setup;
                     PopulatePlannerSpanDisplays(checkedIndices, suggest);
                 }

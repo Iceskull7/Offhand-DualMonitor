@@ -87,7 +87,7 @@ namespace Offhand.Companion
 {
     internal static class CompanionVersion
     {
-        internal const string Product = "1.2.1";
+        internal const string Product = "1.2.2";
         internal const string File = Product + ".0";
 
         // Installed Offhand addons compare this upstream writer version against their TOC minimum.
@@ -1415,7 +1415,7 @@ namespace Offhand.Companion
             return displays[0];
         }
 
-        internal static bool SameDisplays(IList<Display> left, IList<Display> right)
+        internal static bool SameDisplays(IList<Display> left, IList<Display> right, bool includeWorkArea = true)
         {
             if (ReferenceEquals(left, right)) return true;
             if (left == null || right == null || left.Count != right.Count) return false;
@@ -1426,7 +1426,7 @@ namespace Offhand.Companion
                     || !string.Equals(left[i].LegacyStableId, right[i].LegacyStableId, StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(left[i].FriendlyName, right[i].FriendlyName, StringComparison.OrdinalIgnoreCase)
                     || left[i].Bounds != right[i].Bounds
-                    || left[i].WorkArea != right[i].WorkArea
+                    || (includeWorkArea && left[i].WorkArea != right[i].WorkArea)
                     || left[i].Primary != right[i].Primary)
                     return false;
             }
@@ -6875,6 +6875,12 @@ namespace Offhand.Companion
         {
             if (clbMonitors == null || cmbMainhand == null || displays == null
                 || (!force && MonitorSelection.SameDisplays(uiDisplays, displays))) return;
+            // A taskbar setting changes the work area, but does not invalidate a
+            // pending display selection. Keep the new geometry for placement checks.
+            if (!force && MonitorSelection.SameDisplays(uiDisplays, displays, false)) {
+                uiDisplays = displays;
+                return;
+            }
 
             string savedDevices, savedIdentities;
             appSettings.TryGetValue("MonitorDevices", out savedDevices);
@@ -8970,6 +8976,7 @@ namespace Offhand.Companion
                 if (multibox) {
                     MultiboxClients();
                     ReadMultiboxHover();
+                    ReadTaskbarOption();
                 }
                 UpdateDashboardNavigation();
                 dashboardScroll.AutoScrollPosition = Point.Empty;
@@ -9503,6 +9510,9 @@ namespace Offhand.Companion
             {
                 if (whatsNew)
                 {
+                    AppendHelpSection(guide, sectionFont, "Taskbars on side monitors",
+                        "Select Use full monitor and Remove Title Bars, then apply the layout. Borderless windows that overlap the taskbar now request fullscreen presentation even when two clients share a display.",
+                        "To hide the taskbar across the whole desktop, select Auto-hide all Windows taskbars. This Windows setting affects every app and stays in effect after Exit Companion. Clear it to turn auto-hide off.");
                     AppendHelpSection(guide, sectionFont, "Automatic client assignment",
                         "Multibox now matches windows by launch order even before you save a squad. Start WoW one client at a time. Choose a client count to reserve places for later launches. Select Manual selection to assign windows yourself.",
                         "Center + sides keeps the side windows in place when you span the main window onto a free display above it. Use Span Offhand for slot 1 and Apply layout for the others.");

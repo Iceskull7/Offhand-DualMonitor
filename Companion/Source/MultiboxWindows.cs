@@ -80,6 +80,63 @@ namespace Offhand.Companion
         }
     }
 
+    // Auto-hide belongs to the Windows desktop, independently of any layout.
+    // Only the dedicated checkbox writes it. No taskbar window is hidden or moved.
+    internal static class MultiboxTaskbar
+    {
+        private const uint AutoHide = 1;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct AppBarData
+        {
+            internal uint Size;
+            internal IntPtr Window;
+            internal uint CallbackMessage, Edge;
+            internal NativeMethods.RECT Bounds;
+            internal IntPtr Parameter;
+        }
+
+        [DllImport("shell32.dll", ExactSpelling = true)]
+        private static extern UIntPtr SHAppBarMessage(uint message, ref AppBarData data);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern IntPtr FindWindowW(string className, string title);
+
+        private static uint ReadState()
+        {
+            var data = new AppBarData { Size = (uint)Marshal.SizeOf(typeof(AppBarData)) };
+            return SHAppBarMessage(4, ref data).ToUInt32(); // ABM_GETSTATE
+        }
+
+        private static void WriteState(uint flags)
+        {
+            var data = new AppBarData {
+                Size = (uint)Marshal.SizeOf(typeof(AppBarData)),
+                Window = FindWindowW("Shell_TrayWnd", null),
+                Parameter = new IntPtr((int)flags)
+            };
+            if (data.Window == IntPtr.Zero) throw new InvalidOperationException("The Windows taskbar is unavailable.");
+            SHAppBarMessage(10, ref data); // ABM_SETSTATE always returns TRUE. Verify by reading the state.
+        }
+
+        internal static bool ReadAutoHide() { return (ReadState() & AutoHide) != 0; }
+
+        internal static void SetAutoHide(bool enabled)
+        {
+            SetAutoHide(enabled, ReadState, WriteState);
+        }
+
+        internal static void SetAutoHide(bool enabled, Func<uint> read, Action<uint> write)
+        {
+            uint state = read();
+            uint requested = enabled ? state | AutoHide : state & ~AutoHide;
+            if (requested == state) return;
+            write(requested);
+            if (((read() & AutoHide) != 0) != enabled)
+                throw new InvalidOperationException("Windows did not confirm the change. Check Taskbar settings in Windows.");
+        }
+    }
+
     internal sealed class MultiboxWindows
     {
         private const int GwlExStyle = -20;
@@ -230,9 +287,19 @@ namespace Offhand.Companion
                 || hresult == unchecked((int)0x80004001);  // E_NOTIMPL
         }
 
-        internal static bool ShouldMarkFullscreen(Rectangle slot, bool borderless, Rectangle? fullscreenDisplayBounds)
+        internal static bool ShouldMarkFullscreen(Rectangle slot, bool borderless,
+            Rectangle? fullscreenDisplayBounds, Rectangle? workArea = null)
         {
-            return borderless && slot.Width > 0 && slot.Height > 0 && fullscreenDisplayBounds == slot;
+            if (!borderless || !fullscreenDisplayBounds.HasValue || slot.Width <= 0 || slot.Height <= 0)
+                return false;
+            var display = fullscreenDisplayBounds.Value;
+            if (slot == display) return true;
+            // A lower tile in a 16:9 stack can cover the taskbar without filling
+            // the display. Compare physical edges, including left/top taskbars.
+            if (!workArea.HasValue || !display.Contains(slot)) return false;
+            var work = workArea.Value;
+            return work.Width > 0 && work.Height > 0 && display.Contains(work) &&
+                work.IntersectsWith(slot) && !work.Contains(slot);
         }
 
         private string SetShellFullscreen(Snapshot owner, bool fullscreen, bool allowUnsupported = false)
@@ -394,7 +461,7 @@ namespace Offhand.Companion
         }
 
         internal string Apply(WoWClientWindow client, Rectangle bounds, bool removeTitleBars,
-            Rectangle? fullscreenDisplayBounds = null)
+            Rectangle? fullscreenDisplayBounds = null, Rectangle? workArea = null)
         {
             if (client == null) throw new ArgumentNullException("client");
             if (bounds.Width < 1 || bounds.Height < 1)
@@ -418,7 +485,8 @@ namespace Offhand.Companion
                 {
                     int frame = ApplyGeometry(client, process, bounds, removeTitleBars, before, original, wasManaged);
                     bool borderless = (frame & (NativeMethods.WS_CAPTION | NativeMethods.WS_THICKFRAME)) == 0;
-                    bool fullscreen = ShouldMarkFullscreen(bounds, borderless, fullscreenDisplayBounds) && AtBounds(window, bounds, true);
+                    bool fullscreen = ShouldMarkFullscreen(bounds, borderless, fullscreenDisplayBounds, workArea)
+                        && AtBounds(window, bounds, true);
                     return SetShellFullscreen(original, fullscreen, true);
                 }
                 catch (Exception failure)

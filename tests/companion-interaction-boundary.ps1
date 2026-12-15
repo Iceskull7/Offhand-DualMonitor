@@ -41,6 +41,12 @@ try {
  Reject ($windows.Replace('GetAncestor(hit, 2)','GetAncestor(hit, 3)')) 'Pointer observation changed';$checks++
  Reject ($windows+"`nvoid MovePointer() { Cursor.Position = Point.Empty; }") 'Pointer observation changed';$checks++
  Reject ($windows+"`n[DllImport(`"user32.dll`")] private static extern bool SetCursorPos(int x, int y);") 'Restricted';$checks++
+ Reject ($windows.Replace('FindWindowW("Shell_TrayWnd", null)','FindWindowW("OtherClass", null)')) 'taskbar setting access changed';$checks++
+ Reject ($windows.Replace('SHAppBarMessage(4, ref data)','SHAppBarMessage(10, ref data)')) 'taskbar setting access changed';$checks++
+ Reject ($windows.Replace('SHAppBarMessage(10, ref data)','SHAppBarMessage(4, ref data)')) 'taskbar setting access changed';$checks++
+ Reject ($windows.Replace('SHAppBarMessage(4, ref data).ToUInt32()', 'SHAppBarMessage(10, ref data).ToUInt32()').Replace('SHAppBarMessage(10, ref data);','SHAppBarMessage(4, ref data);')) 'taskbar setting access changed';$checks++
+ Reject ($windows+'void ExtraLookup() { FindWindowW("Shell_TrayWnd", null); }') 'taskbar setting access changed';$checks++
+ Reject ($windows+"`nvoid ExtraTaskbarWrite() { SHAppBarMessage(10, ref data); }") 'taskbar setting access changed';$checks++
  Reject ($windows.Replace('GetTracking(0x1000,','GetTracking(0x1002,')) 'hover setting access changed';$checks++
  Reject ($windows.Replace('SetTracking(0x1001,','SetTracking(0x1003,')) 'hover setting access changed';$checks++
  Reject ($windows.Replace('GetTracking(0x2002,','GetTracking(0x100C,')) 'hover setting access changed';$checks++

@@ -39,7 +39,7 @@ namespace Offhand.Companion
         private readonly List<PlannerPresetButton> presetButtons = new List<PlannerPresetButton>();
         private TableLayoutPanel squadRows;
         private MultiboxMonitorMap monitorMap;
-        private CheckBox multiboxTitles, multiboxHover, multiboxFullMonitor;
+        private CheckBox multiboxTitles, multiboxHover, multiboxFullMonitor, taskbarAutoHide;
         private Label multiboxResult, plannerDelayText, plannerSlotSize;
         private string plannerLastAction;
         private TrackBar plannerDelay;
@@ -294,6 +294,23 @@ namespace Offhand.Companion
                 UpdatePlannerView();
             };
             PlannerAdd(options, multiboxFullMonitor);
+            taskbarAutoHide = new CheckBox { Text = "Auto-hide all Windows taskbars", AutoSize = true,
+                AutoCheck = false, ForeColor = PlannerText, Margin = new Padding(0, 3, 0, 1) };
+            const string taskbarHelp = "Windows setting for all apps and monitors. Move the pointer to the screen edge to reveal the taskbar. Clear this option to turn auto-hide off.";
+            taskbarAutoHide.AccessibleDescription = taskbarHelp;
+            uiToolTips.SetToolTip(taskbarAutoHide, taskbarHelp);
+            // Reading the current setting or switching squads can never change Windows.
+            taskbarAutoHide.Click += (sender, args) => {
+                try {
+                    MultiboxTaskbar.SetAutoHide(!taskbarAutoHide.Checked);
+                    RefreshDisplayControls(ReadDisplays());
+                    MultiboxClients();
+                }
+                catch (Exception ex) { SetMultiboxResult("Taskbar setting unavailable. " + ex.Message); }
+                finally { ReadTaskbarOption(); }
+            };
+            PlannerAdd(options, taskbarAutoHide);
+            PlannerAdd(options, PlannerLabel("Affects all apps, even after exit", false));
             multiboxTitles = new CheckBox { Text = "Remove Title Bars", AutoSize = true, ForeColor = PlannerText, Margin = new Padding(0, 3, 0, 6) };
             multiboxTitles.CheckedChanged += (sender, args) => {
                 if (squadLoading) return;
@@ -390,6 +407,18 @@ namespace Offhand.Companion
             AddLog(message);
         }
 
+        private void ReadTaskbarOption()
+        {
+            try {
+                taskbarAutoHide.Checked = MultiboxTaskbar.ReadAutoHide();
+                taskbarAutoHide.Enabled = true;
+            }
+            catch (Exception ex) {
+                taskbarAutoHide.Enabled = false;
+                uiToolTips.SetToolTip(taskbarAutoHide, "Taskbar settings unavailable. " + ex.Message);
+            }
+        }
+
         private void AddHoverControls(TableLayoutPanel squad)
         {
             multiboxHover = new CheckBox { Text = "Hover to activate windows", AutoSize = true,
@@ -469,7 +498,11 @@ namespace Offhand.Companion
             squad.VisibleChanged += (sender, args) => {
                 poll.Enabled = squad.Visible && dashboardPage == DashboardPage.Multibox;
             };
-            Activated += (sender, args) => { if (dashboardPage == DashboardPage.Multibox) ReadMultiboxHover(); };
+            Activated += (sender, args) => {
+                if (dashboardPage != DashboardPage.Multibox) return;
+                ReadMultiboxHover();
+                ReadTaskbarOption();
+            };
             squad.Disposed += (sender, args) => { focusTimer.Dispose(); poll.Dispose(); hoverDelayTimer.Dispose(); };
         }
 
@@ -591,6 +624,7 @@ namespace Offhand.Companion
         {
             var displays = uiDisplays ?? new List<MonitorSelection.Display>();
             bool displaysChanged = !MonitorSelection.SameDisplays(plannerDisplays, displays);
+            bool workAreaOnly = displaysChanged && MonitorSelection.SameDisplays(plannerDisplays, displays, false);
             bool changed = displaysChanged || plannerClients.Count != clients.Count;
             for (int i = 0; !changed && i < clients.Count; ++i)
                 changed = !clients[i].SameWindow(plannerClients[i]) || clients[i].DisplayName != plannerClients[i].DisplayName;
@@ -602,7 +636,7 @@ namespace Offhand.Companion
                     slot.Monitor = mapped < 0 ? null : plannerDisplays[mapped];
                     if (!LaunchOrderActive && slot.Client != null) slot.Client = clients.Find(slot.Client.SameWindow);
                 }
-                if (displaysChanged && !SquadActive) {
+                if (displaysChanged && !workAreaOnly && !SquadActive) {
                     // A removed display requires an explicit reassignment before Apply.
                     ResetManualPositions();
                     plannerMain = plannerDisplays.Find(display => display.Primary);
@@ -612,7 +646,8 @@ namespace Offhand.Companion
                     SetPlannerCount(Math.Min(10, Math.Max(1, clients.Count)));
                     InitializeSquads();
                 }
-                else if (displaysChanged && SquadActive && !squadDirty && !ChangingSquadBlocked()) ActivateSquad(squadKey);
+                else if (displaysChanged && (!workAreaOnly || !multiboxFullMonitor.Checked) &&
+                    SquadActive && !squadDirty && !ChangingSquadBlocked()) ActivateSquad(squadKey);
                 else if (LaunchOrderActive && !SquadActive && !plannerCountPinned &&
                     plannerSlots.Count < Math.Min(countButtons.Length, clients.Count)) {
                     // Grow only an unpinned plan. A late launch must never shrink a
@@ -621,6 +656,7 @@ namespace Offhand.Companion
                 }
                 else {
                     if (LaunchOrderActive) BindSquadClients();
+                    if (workAreaOnly && !multiboxFullMonitor.Checked) RefreshPresetPositions();
                     FillPlannerChoices();
                 }
             }
@@ -1066,8 +1102,10 @@ namespace Offhand.Companion
                 }
                 for (int i = 0; i < bound.Count; i++) {
                     var rect = rectangles.Find(r => r.Number == plannerSlots.IndexOf(bound[i]) + 1);
-                    Rectangle? fullscreenDisplay = multiboxFullMonitor.Checked ? displays[rect.MonitorIndex].Bounds : (Rectangle?)null;
-                    string warning = multiboxWindows.Apply(clients[i], rect.Bounds, multiboxTitles.Checked, fullscreenDisplay);
+                    var display = displays[rect.MonitorIndex];
+                    Rectangle? fullscreenDisplay = multiboxFullMonitor.Checked ? display.Bounds : (Rectangle?)null;
+                    string warning = multiboxWindows.Apply(clients[i], rect.Bounds, multiboxTitles.Checked,
+                        fullscreenDisplay, display.WorkArea);
                     if (!string.IsNullOrEmpty(warning) && !warnings.Contains(warning)) warnings.Add(warning);
                     placed++;
                 }

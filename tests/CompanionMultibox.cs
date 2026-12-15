@@ -274,17 +274,69 @@ namespace Offhand.Companion
                         union = Rectangle.Union(union, part);
                         area += (long)part.Width * part.Height;
                         Check(!MultiboxWindows.ShouldMarkFullscreen(part, true, display.Bounds),
-                            "A tile covering only part of a monitor must not mark the entire display fullscreen.");
+                            "A partial tile needs work-area information before requesting fullscreen.");
+                        Check(MultiboxWindows.ShouldMarkFullscreen(part, true, display.Bounds, display.WorkArea)
+                            == !display.WorkArea.Contains(part),
+                            "Only tiles extending into the reserved taskbar strip should request fullscreen.");
                     }
                     Check(union == display.Bounds && area == (long)display.Bounds.Width * display.Bounds.Height,
                         "Three slots must collectively use the taskbar strip in full-monitor mode.");
                 }
+            }
+            // Two inward-aligned 16:9 tiles per side display, with a free strip of desktop outside.
+            foreach (int x in new[] { -2560, 2560 })
+            {
+                var screen = new Rectangle(x, 0, 2560, 1440);
+                var work = new Rectangle(x, 0, 2560, 1392);
+                var top = new Rectangle(x < 0 ? -1280 : 2560, 0, 1280, 720);
+                var lower = new Rectangle(top.Left, 720, 1280, 720);
+                var flush = new Rectangle(top.Left, 720, 1280, 672);
+                Check(!MultiboxWindows.ShouldMarkFullscreen(top, true, screen, work)
+                    && MultiboxWindows.ShouldMarkFullscreen(lower, true, screen, work)
+                    && !MultiboxWindows.ShouldMarkFullscreen(flush, true, screen, work),
+                    "The lower side client should request presentation exactly when overlapping a taskbar.");
+                Check(!MultiboxWindows.ShouldMarkFullscreen(lower, false, screen, work)
+                    && !MultiboxWindows.ShouldMarkFullscreen(lower, true, null, work)
+                    && !MultiboxWindows.ShouldMarkFullscreen(lower, true, screen, screen)
+                    && !MultiboxWindows.ShouldMarkFullscreen(lower, true, screen, Rectangle.Empty)
+                    && !MultiboxWindows.ShouldMarkFullscreen(lower, true, screen, displays[0].WorkArea),
+                    "Framed, disabled, auto-hidden or invalid taskbar configurations must leave partial tiles alone.");
+                var topBar = new Rectangle(x, 48, 2560, 1392);
+                var rightBar = new Rectangle(x, 0, 2512, 1440);
+                Check(MultiboxWindows.ShouldMarkFullscreen(top, true, screen, topBar)
+                    && !MultiboxWindows.ShouldMarkFullscreen(lower, true, screen, topBar)
+                    && MultiboxWindows.ShouldMarkFullscreen(lower, true, screen, rightBar) == (x < 0),
+                    "The reserved edge and tile alignment must determine which windows overlap the taskbar.");
             }
             var displaced = displays[0].Bounds;
             displaced.Offset(-displaced.Width, 0);
             Check(!MultiboxWindows.ShouldMarkFullscreen(displaced, true, displays[0].Bounds),
                 "A same-sized rectangle at another monitor's origin cannot qualify.");
             Console.WriteLine("PASS: full monitor and reserved work areas, left and bottom taskbars, framed and borderless slots, multi-tile coverage and opt-in fullscreen policy.");
+        }
+
+        private static void TaskbarAutoHideChecks()
+        {
+            // Exercise the state transitions without changing the test machine's desktop.
+            foreach (uint initial in new uint[] { 0, 1, 2, 3 })
+            {
+                uint flags = initial;
+                int writes = 0;
+                Func<uint> read = () => flags;
+                Action<uint> write = value => { writes++; flags = value; };
+                bool enabled = (initial & 1) != 0;
+                MultiboxTaskbar.SetAutoHide(enabled, read, write);
+                Check(writes == 0, "A matching auto-hide state must not be written again.");
+                MultiboxTaskbar.SetAutoHide(!enabled, read, write);
+                Check(flags == (initial ^ 1u) && writes == 1, "Auto-hide changed unrelated taskbar state.");
+                MultiboxTaskbar.SetAutoHide(enabled, read, write);
+                Check(flags == initial && writes == 2, "Toggling auto-hide back did not restore the original state.");
+            }
+            bool rejected = false;
+            try { MultiboxTaskbar.SetAutoHide(true, () => 2u, value => { }); }
+            catch (InvalidOperationException) { rejected = true; }
+            Check(rejected, "Windows ignoring an auto-hide change must be reported.");
+            Console.WriteLine("PASS: optional Windows taskbar auto-hide, preserved flags and write verification.");
         }
 
         private static WoWClientWindow WindowFor(Process process)
@@ -688,6 +740,7 @@ namespace Offhand.Companion
             LaunchOrderChecks();
             SquadRecordChecks();
             FullMonitorChecks();
+            TaskbarAutoHideChecks();
             MapChecks();
             HoverChecks();
             FocusChecks();

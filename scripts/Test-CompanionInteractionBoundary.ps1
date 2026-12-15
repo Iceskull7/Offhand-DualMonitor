@@ -19,6 +19,8 @@ $allowed=@(
  'gdi32.dll!GetRgnBox','gdi32.dll!CreateRectRgn','gdi32.dll!CombineRgn','gdi32.dll!DeleteObject',
  'user32.dll!GetWindowRect','user32.dll!GetSystemMetrics','user32.dll!EnumDisplayDevices',
  'user32.dll!SetThreadDpiAwarenessContext',
+ # Taskbar auto-hide. The window class and the two appbar operations are checked below.
+ 'user32.dll!FindWindowW','shell32.dll!SHAppBarMessage',
  # Windows' per-user hover activation setting; tracking, delay and stacking SPI actions are checked below.
  'user32.dll!GetTracking','user32.dll!SetTracking',
  'wtsapi32.dll!WTSQuerySessionInformationW','wtsapi32.dll!WTSFreeMemory',
@@ -65,6 +67,13 @@ if([regex]::Matches($allSource,'\bGetCursorPos\s*\(\s*out\s+point\s*\)').Count -
 if([regex]::Matches($allSource,'\bGetWindowTextW\b').Count -ne 2 -or
    [regex]::Matches($allSource,'GetWindowTextW\(gameWindow, caption, caption\.Capacity\)').Count -ne 1 -or
    $allSource -notmatch 'gameWindow = NativeMethods\.GameWindowHandle\(process, wrathWindow == true\);\s*uint owner;\s*if \(gameWindow == IntPtr.Zero \|\| NativeMethods\.GetWindowThreadProcessId\(gameWindow, out owner\) == 0\s*\|\| owner != process\.Id\) return null;'){throw 'Game caption access changed and requires review.'}
+# Limit the lookup to the Windows taskbar and appbar access to ABM_GETSTATE (4)
+# and ABM_SETSTATE (10). Count the declarations as well to reject extra calls.
+if([regex]::Matches($allSource,'\bWindow\s*=\s*FindWindowW\s*\(\s*"Shell_TrayWnd"\s*,\s*null\s*\)').Count -ne 1 -or
+   [regex]::Matches($allSource,'\bFindWindowW\b').Count -ne 2 -or
+   [regex]::Matches($allSource,'\breturn\s+SHAppBarMessage\s*\(\s*4\s*,\s*ref\s+data\s*\)\.ToUInt32\(\)\s*;').Count -ne 1 -or
+   [regex]::Matches($allSource,'\bSHAppBarMessage\s*\(\s*10\s*,\s*ref\s+data\s*\)\s*;').Count -ne 1 -or
+   [regex]::Matches($allSource,'\bSHAppBarMessage\b').Count -ne 3){throw 'Windows taskbar setting access changed and requires review.'}
 # SystemParametersInfo exposes many unrelated desktop settings. Each wrapper is
 # reviewed for tracking, timeout and stacking only, with one declaration and three call sites.
 $hoverRead=[regex]::Matches($allSource,'\bGetTracking\s*\(\s*0x1000\s*,\s*0\s*,\s*out\s+enabled\s*,\s*0\s*\)').Count
