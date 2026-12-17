@@ -66,7 +66,7 @@ namespace Offhand.Companion
                 throw new InvalidOperationException("Choose an available main display for this layout.");
             var main = areas[center];
             var result = new Rectangle[count];
-            // Offhand already owns slot 1. Keep the game display as the center
+            // Offhand already owns the main slot. Keep the game display as the center
             // of the two stacks, even though its rectangle is reserved in areas.
             if (preset == PlannerPreset.CenterSides && spannedMain.HasValue &&
                 AddSides(result, 0, areas, spannedMain.Value, fit)) return result;

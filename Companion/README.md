@@ -4,7 +4,7 @@ Native Windows desktop companion application for the Offhand World of Warcraft a
 
 ## Multibox planner in the Iceskull7 fork
 
-In **Multibox**, **Automatic · launch order** assigns the first running WoW client to slot 1. Start more clients one at a time, then choose **Apply layout**. Choose **Save as…** to save each squad's layout and classes in launch order. The map shows each class in its WoW color. Drag clients across the monitor map, resize windows by their corners or drop one client onto the center of another to swap their positions. **Use Offhand span** reserves slot 1 and its displays on the same page. **Setup** also supports a standalone span. [Multibox guide](MULTIBOX.md)
+In **Multibox**, **Automatic · launch order** starts with five slots. Clients 1 and 3 share the left display, client 2 occupies the main display, and clients 4 and 5 share the right. Start your main client second, then choose **Apply layout**. Choose **Save as…** to save each squad's layout and classes in launch order. The map shows each class in its WoW color. Drag clients across the monitor map, resize windows by their corners or drop one client onto the center of another to swap their positions. **Use Offhand span** reserves client 2 in Automatic with two or more slots. Existing squads keep their Offhand client. **Setup** also supports a standalone span. [Multibox guide](MULTIBOX.md)
 
 The portable fork uses its own release numbers starting at **1.0.0**. It reads the same preferences as the earlier `multibox-*` builds. The in-game addon follows the upstream Offhand release numbers. [Download the fork Companion](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
 

@@ -643,12 +643,11 @@ namespace Offhand.Companion
                 }
                 if (!plannerInitialized) {
                     plannerInitialized = true;
-                    SetPlannerCount(Math.Min(10, Math.Max(1, clients.Count)));
                     InitializeSquads();
                 }
                 else if (displaysChanged && (!workAreaOnly || !multiboxFullMonitor.Checked) &&
                     SquadActive && !squadDirty && !ChangingSquadBlocked()) ActivateSquad(squadKey);
-                else if (LaunchOrderActive && !SquadActive && !plannerCountPinned &&
+                else if (AutomaticPlan && !plannerCountPinned &&
                     plannerSlots.Count < Math.Min(countButtons.Length, clients.Count)) {
                     // Grow only an unpinned plan. A late launch must never shrink a
                     // five-slot layout to the number of windows already discovered.
@@ -825,7 +824,7 @@ namespace Offhand.Companion
 
         private bool IsSpanSlot(PlannerSlot slot)
         {
-            return PlannerSpanEnabled && plannerSlots.Count > 0 && slot == plannerSlots[0];
+            return PlannerSpanEnabled && plannerSlots.Count > 0 && slot == plannerSlots[PlannerOffhandIndex];
         }
 
         private PlannerFit WindowFit { get { return (PlannerFit)Math.Max(0, plannerRatio.SelectedIndex); } }
@@ -860,15 +859,17 @@ namespace Offhand.Companion
             if (!plannerPreset.HasValue) plannerLayout = (MultiboxLayout)Enum.Parse(typeof(MultiboxLayout), mode);
             plannerCustom = false;
             plannerLastAction = null;
-            // Each template starts in client order. Reapplying it also resets free placement.
+            // Presets put the main tile first. Only change the placement order,
+            // leaving the launch numbers and client bindings intact.
+            int main = plannerPreset.HasValue ? PlannerOffhandIndex : 0;
             for (int i = 0; i < plannerSlots.Count; i++) {
-                plannerSlots[i].Order = i;
+                plannerSlots[i].Order = i == main ? 0 : i < main ? i + 1 : i;
                 plannerSlots[i].Manual = null;
             }
             if (!ratioChosen) {
                 plannerSyncing = true;
                 try {
-                    plannerRatio.SelectedIndex = plannerPreset == PlannerPreset.CenterSides ? (int)PlannerFit.Wide
+                    plannerRatio.SelectedIndex = plannerPreset == PlannerPreset.CenterSides && !AutomaticPlan ? (int)PlannerFit.Wide
                         : plannerPreset == PlannerPreset.MainStrip ? (int)PlannerFit.Classic : (int)PlannerFit.Fill;
                 }
                 finally { plannerSyncing = false; }
@@ -957,9 +958,9 @@ namespace Offhand.Companion
         private void OnPlannerSpanChanged()
         {
             if (squadLoading || plannerSlots.Count == 0) return;
-            var first = plannerSlots[0];
             var main = PlannerSpanClient;
             if (PlannerSpanEnabled && !LaunchOrderActive) {
+                var first = plannerSlots[PlannerOffhandIndex];
                 if (main != null) {
                     var existing = plannerSlots.Find(row => main.SameWindow(row.Client));
                     if (existing != null && existing != first) existing.Client = first.Client;
@@ -990,10 +991,10 @@ namespace Offhand.Companion
                 if (reserved.Contains(i)) {
                     string role = i == PlannerMainhandMonitor ? "Mainhand" : "Offhand";
                     var owner = PlannerSpanClient;
-                    string character = LaunchOrderActive && !PlannerSquadSpanMismatch ? SquadLabel(0) :
+                    string character = LaunchOrderActive && !PlannerSquadSpanMismatch ? SquadLabel(PlannerOffhandIndex) :
                         owner == null ? "" : owner.DisplayName;
                     result.Add(new MultiboxMonitorMap.Slot { Number = 0, MonitorIndex = i, IsOffhand = true,
-                        ClassColor = PlannerSquadSpanMismatch ? Color.Empty : SquadAccent(0),
+                        ClassColor = PlannerSquadSpanMismatch ? Color.Empty : SquadAccent(PlannerOffhandIndex),
                         Label = character.Length == 0 ? role : role + " · " + character, Bounds = plannerDisplays[i].Bounds });
                     continue;
                 }
@@ -1025,6 +1026,7 @@ namespace Offhand.Companion
             UpdateSquadStatus();
             for (int i = 0; i < countButtons.Length; i++) {
                 bool chosen = plannerSlots.Count == i + 1;
+                countButtons[i].Enabled = !plannerSpanActive || OffhandIndexFor(i + 1) == PlannerOffhandIndex;
                 countButtons[i].BackColor = chosen ? PlannerGold : PlannerField;
                 countButtons[i].ForeColor = chosen ? PlannerNavy : PlannerText;
                 countButtons[i].FlatAppearance.BorderColor = chosen ? PlannerGold : PlannerLine;
@@ -1047,7 +1049,8 @@ namespace Offhand.Companion
             plannerSlotSize.Text = selected == null ? "" : string.Format("Slot {0} · {1} × {2} px ({3})",
                 selected.Number, selected.Bounds.Width, selected.Bounds.Height,
                 multiboxTitles.Checked ? "borderless game area" : "outer window");
-            if (PlannerSpanEnabled && plannerSelected == 0) plannerSlotSize.Text = "Slot 1  ·  Offhand span";
+            if (PlannerSpanEnabled && plannerSelected == PlannerOffhandIndex)
+                plannerSlotSize.Text = "Slot " + PlannerOffhandNumber + "  ·  Offhand span";
             monitorMap.CoverTaskbar = multiboxFullMonitor.Checked;
             monitorMap.FitMode = WindowFit;
             monitorMap.SetScene(plannerDisplays, rectangles, plannerSelected + 1, plannerCenter.SelectedIndex);
@@ -1057,7 +1060,7 @@ namespace Offhand.Companion
                 : SquadActive && plannerSlots.Exists(slot => !IsSpanSlot(slot) && slot.Monitor == null)
                     ? "A saved monitor is missing. Reassign it or choose a layout."
                 : LaunchOrderActive && active.Count == 0 ? (PlannerSpanEnabled && PlannerSpanClient != null
-                    ? (plannerSpanActive ? "Offhand controls slot 1." : "Use Span Offhand for slot 1.")
+                    ? (plannerSpanActive ? "Offhand controls slot " : "Use Span Offhand for slot ") + PlannerOffhandNumber + "."
                     : "Start WoW in launch order. Apply layout when the windows are ready.")
                 : active.Count == 0 ? "Assign a running client to a slot to apply this plan."
                 : active.Exists(slot => !rectangles.Exists(tile => tile.Number == plannerSlots.IndexOf(slot) + 1)) ? "Choose a monitor for each assigned client."

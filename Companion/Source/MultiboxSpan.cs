@@ -11,7 +11,7 @@ namespace Offhand.Companion
         private ComboBox plannerSpanPicker, plannerMainPicker, plannerWorkspacePicker;
         private Button plannerSpanAction, plannerRestoreAction;
         private TableLayoutPanel plannerSpanDetails;
-        private Label plannerSpanStatus;
+        private Label plannerSpanStatus, plannerSpanCaption;
         private bool syncingPlannerSpan, plannerSpanActive;
         private WoWClientWindow plannerSpanOwner, suggestedSpanClient;
         private List<MonitorSelection.Display> spanPickerDisplays;
@@ -32,7 +32,10 @@ namespace Offhand.Companion
             if (!PlannerSpanEnabled || picker.SelectedIndex < 1 || picker.SelectedIndex > plannerDisplays.Count) return -1;
             return picker.SelectedIndex - 1;
         }
-        private WoWClientWindow SquadSpanClient { get { return plannerSlots.Count == 0 ? null : plannerSlots[0].Client; } }
+        private WoWClientWindow SquadSpanClient
+        {
+            get { return plannerSlots.Count == 0 ? null : plannerSlots[PlannerOffhandIndex].Client; }
+        }
         private bool PlannerSquadSpanMismatch
         {
             get {
@@ -140,13 +143,13 @@ namespace Offhand.Companion
             panel.Padding = new Padding(8, 4, 8, 4);
             plannerUseSpan = new CheckBox { Text = "Use Offhand span", AccessibleName = "Use Offhand span",
                 ForeColor = PlannerGold, AutoSize = true, Margin = new Padding(0, 3, 0, 3) };
-            uiToolTips.SetToolTip(plannerUseSpan, "Reserve slot 1 for the game view and the Offhand workspace.");
+            uiToolTips.SetToolTip(plannerUseSpan, "Reserve the main client for the game view and the Offhand workspace.");
             PlannerAdd(panel, plannerUseSpan);
 
             plannerSpanPicker = PlannerCombo("Offhand client");
             plannerMainPicker = PlannerCombo("Offhand main display");
             plannerWorkspacePicker = PlannerCombo("Offhand workspace display");
-            CompanionUi.StyleCombo(plannerSpanPicker, null, () => LaunchLabelColor(0));
+            CompanionUi.StyleCombo(plannerSpanPicker, null, () => LaunchLabelColor(PlannerOffhandIndex));
             plannerSpanPicker.DropDown += (sender, args) => FitCharacterDropDown(plannerSpanPicker);
             plannerSpanPicker.SelectionChangeCommitted += (sender, args) => {
                 if (LaunchOrderActive || squadLoading) return;
@@ -175,11 +178,12 @@ namespace Offhand.Companion
             roles.RowCount = 2;
             roles.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             roles.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            var captions = new[] { "Slot 1 · Offhand client", "Mainhand · Game", "Offhand · Workspace" };
+            plannerSpanCaption = PlannerLabel("Offhand client", false);
+            var captions = new[] { plannerSpanCaption, PlannerLabel("Mainhand · Game", false), PlannerLabel("Offhand · Workspace", false) };
             var pickers = new[] { plannerSpanPicker, plannerMainPicker, plannerWorkspacePicker };
             for (int i = 0; i < pickers.Length; ++i) {
                 roles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, i == 0 ? 38 : 31));
-                roles.Controls.Add(PlannerLabel(captions[i], false), i, 0);
+                roles.Controls.Add(captions[i], i, 0);
                 roles.Controls.Add(pickers[i], i, 1);
             }
             plannerSpanDetails = PlannerTable();
@@ -210,10 +214,10 @@ namespace Offhand.Companion
                 if (syncingPlannerSpan || squadLoading) return;
                 MarkSquadEdited();
                 if (SquadActive) squadSpanRequested = PlannerSpanEnabled;
-                // A planner draft can use slot 1 before a main client is selected in Setup.
+                // A manual draft can suggest its main slot before a client is selected in Setup.
                 // It becomes an Offhand selection only on an explicit Span action.
-                suggestedSpanClient = !LaunchOrderActive && PlannerSpanEnabled && clientSelection.Current == null && plannerSlots.Count != 0
-                    ? plannerSlots[0].Client : null;
+                suggestedSpanClient = !LaunchOrderActive && PlannerSpanEnabled && clientSelection.Current == null
+                    ? SquadSpanClient : null;
                 SyncPlannerSpan(clientSelection.Current, true);
             };
             return panel;
@@ -261,9 +265,10 @@ namespace Offhand.Companion
                     suggestedSpanClient = null;
                 var owner = LaunchOrderActive && !plannerSpanActive ? SquadSpanClient : selected ?? suggestedSpanClient;
                 plannerSpanOwner = owner == null ? null : plannerClients.Find(owner.SameWindow);
+                plannerSpanCaption.Text = "Slot " + PlannerOffhandNumber + " · Offhand client";
                 if (LaunchOrderActive) {
                     spanPickerClients = null;
-                    string label = SquadLabel(0) + (SquadSpanClient == null ? " · waiting" : " · running");
+                    string label = SquadLabel(PlannerOffhandIndex) + (SquadSpanClient == null ? " · waiting" : " · running");
                     if (plannerSpanPicker.Items.Count != 1 || !label.Equals(plannerSpanPicker.Items[0])) {
                         plannerSpanPicker.Items.Clear();
                         plannerSpanPicker.Items.Add(label);
@@ -363,13 +368,13 @@ namespace Offhand.Companion
             plannerRestoreAction.Enabled = available && plannerSpanActive;
             plannerSpanStatus.Text = PlannerSquadSpanMismatch
                 ? "The active Offhand span differs from this plan. Restore Offhand before applying the layout."
-                : plannerSpanActive ? "Offhand is active. Restore Offhand to change slot 1 or its displays."
+                : plannerSpanActive ? "Offhand is active. Restore Offhand to change its client or displays."
                 : reuseSetup && SquadActive ? "Switch Setup to a standard two-display layout to span this squad."
                 : reuseSetup ? (valid ? "Using your saved Setup layout. Edit it under Setup or Advanced."
                     : "Review the saved display layout in Setup or Advanced.")
                 : !valid ? "Choose two different displays for Offhand."
-                : LaunchOrderActive && PlannerSpanClient == null ? "Waiting for slot 1. Start your main client first."
-                : "Span Offhand applies slot 1. Apply layout places the other clients.";
+                : LaunchOrderActive && PlannerSpanClient == null ? "Waiting for slot " + PlannerOffhandNumber + ". Start WoW in launch order."
+                : "Span Offhand applies slot " + PlannerOffhandNumber + ". Apply layout places the other clients.";
             if (!PlannerSquadSpanMismatch && PlannerSpanClient != null && layoutNoticeProcessId == PlannerSpanClient.Pid && layoutNoticeIsFailure)
                 plannerSpanStatus.Text = lblLayoutNotice.Text;
         }

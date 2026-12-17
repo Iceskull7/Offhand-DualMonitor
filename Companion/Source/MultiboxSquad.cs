@@ -50,6 +50,8 @@ namespace Offhand.Companion
         public PlannerPreset? Preset;
         public PlannerFit Fit;
         public bool Custom, FullMonitor, Borderless, Span;
+        // Zero-based launch index. Older squads omitted it and always used the first launch.
+        public int OffhandIndex;
         public Screen Main, Mainhand, Workspace;
         public Member[] Members;
 
@@ -119,7 +121,8 @@ namespace Offhand.Companion
         private bool Valid()
         {
             if ((Version != 1 && Version != 2) || !CharacterNames.IsLabel(Name, 64) || Members == null ||
-                Members.Length < 1 || Members.Length > 10 || !Enum.IsDefined(typeof(MultiboxLayout), Layout) ||
+                Members.Length < 1 || Members.Length > 10 || OffhandIndex < 0 || OffhandIndex >= Members.Length ||
+                !Enum.IsDefined(typeof(MultiboxLayout), Layout) ||
                 !Enum.IsDefined(typeof(PlannerFit), Fit) || (Preset.HasValue &&
                 (Custom || !Enum.IsDefined(typeof(PlannerPreset), Preset.Value)))) return false;
             var order = new HashSet<int>();

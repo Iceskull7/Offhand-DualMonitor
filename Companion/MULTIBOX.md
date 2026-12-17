@@ -1,20 +1,18 @@
 # Offhand Multibox Companion
 
-**Version 1.2.2** fixes taskbar overlap for stacked borderless clients on side monitors. The planner also keeps your custom positions and Offhand display selection when the Windows taskbar changes size or visibility.
+**Version 1.2.3** makes the second launch the main client in **Automatic · launch order**. The planner starts with five slots, **Center + sides** and **Fill available space**. Offhand waits for client 2 even if only client 1 is running.
 
-## Taskbars on side monitors
-
-1. Under **Multibox → Window settings**, select **Use full monitor (cover taskbar)** and **Remove Title Bars**, then choose **Apply layout**. With two stacked clients per side, the lower windows now request fullscreen presentation from Windows when they extend into the taskbar area. The upper windows keep their size and position.
-2. Windows controls taskbar visibility as focus changes. If you also want the bars hidden over exposed desktop space or while another client is active, enable **Auto-hide all Windows taskbars**. Move the pointer to the screen edge to reveal a bar.
-3. Auto-hide is a **Windows setting for all apps and monitors**. Only this checkbox changes it in the Companion. It takes effect immediately and stays set after **Exit Companion**, independently of **Keep layout after Exit Companion**. Clear the same checkbox to turn it off, or change it in Windows under **Settings → Personalization → Taskbar**.
+| Left display | Main display | Right display |
+| --- | --- | --- |
+| 1 above 3 | 2, full size | 4 above 5 |
 
 Download the portable ZIP and `checksums-sha256.txt` from the same release. Compare the output of `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell with the checksum. Exit the old Companion from the tray, extract the ZIP and open `Offhand.exe`. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
 
 ## Start clients one at a time
 
-1. Open **Multibox** and select **Automatic · launch order**. This is the default unless you previously selected a saved squad or explicitly chose **Manual selection**.
-2. Start the client you want in the main window first. Already running clients count, oldest first. The list grows with each launch up to ten clients. You can also pick a fixed count such as **5**. After two launches, slots 1 and 2 show **Running** and the three remaining slots show **Waiting**.
-3. For three monitors in a row and one above, choose **Center + sides** and the middle monitor as **Main monitor**. To add Offhand, enable **Use Offhand span** and check that **Mainhand** is the middle display and **Offhand** is the upper one. Choose **Span Offhand** for slot 1. The side clients keep their window positions.
+1. Open **Multibox** and select **Automatic · launch order**. If you last used a saved squad or **Manual selection**, the Companion remembers that choice.
+2. Start the upper-left client first and your main client second. Already running clients count, oldest first. Start client 3 for the lower left, then 4 and 5 for the right. You can choose a smaller team with the numbered buttons. With one slot, client 1 takes the main display and Offhand. The default plan grows beyond five clients until you pick a fixed count, up to ten.
+3. For three monitors in a row and one above, check that **Main monitor** is the middle screen. To use the upper screen for Offhand, enable **Use Offhand span**. Check **Mainhand** and **Offhand**, then choose **Span Offhand** for client 2. The four side windows stay in place.
 4. Choose **Apply layout** when ready. This places the assigned windows outside the span. Assignment alone leaves the windows in place. If you launch more clients, apply again.
 5. To continue playing with the Companion completely closed, enable **Keep layout after Exit Companion** and use **Exit Companion**. Existing windows keep their positions. To place newly launched windows, reopen the Companion.
 
@@ -31,7 +29,7 @@ To make a duo from your five-client squad, select **2**, choose a layout, then u
 
 The planner remembers your last selection. While a squad stays active, closing one client leaves its slot open and preserves the others. A newly started replacement fills the first gap. Switching squads or reopening the Companion matches the currently running clients from the beginning. Additional clients remain unassigned. **Manual selection** returns to the individual window pickers.
 
-If you use **Use Offhand span**, start the Offhand client first. Choose **Span Offhand** for that client and **Apply layout** for the others. Restore an active span before switching squads. The squad saves a standard two-monitor pair. Advanced and split-screen workspaces stay in Setup. Hover and exit preferences remain shared across squads.
+A squad saved from **Automatic** remembers its Offhand client. Existing squads and squads created from **Manual selection** keep slot 1. Check the slot shown under **Use Offhand span** before choosing **Span Offhand**. Restore an active span before switching squads. The squad saves a standard two-monitor pair. Advanced and split-screen workspaces stay in Setup. Hover and exit preferences remain shared across squads.
 
 ## Arrange clients manually
 
@@ -45,9 +43,15 @@ When titles match, open **Character names**, choose **Pick in WoW**, then activa
 
 ## Combine Offhand and Multibox
 
-Enable **Use Offhand span** to reserve slot 1. Choose the client, the **Mainhand** game display and the **Offhand** workspace display. Select **Span Offhand** and follow the reload prompt in WoW. The map reserves those screens. Use **Apply layout** for the other clients. Choose **Restore Offhand** to release an active span before changing its displays.
+Enable **Use Offhand span** to reserve the displayed slot. Check the client, the **Mainhand** game display and the **Offhand** workspace display. The separate **Setup** tab keeps its own launch settings. Select **Span Offhand** and follow the reload prompt in WoW. The map reserves those screens. Use **Apply layout** for the other clients. Choose **Restore Offhand** to release an active span before changing its displays.
 
-For one client across the left and center monitors and a second client on the right, choose **2** clients. Set Mainhand to the center screen and Offhand to the left screen. Give slot 2 the right screen and choose **Fill available space**, **Use full monitor (cover taskbar)** and **Remove Title Bars**.
+To span your first client across the left and center monitors and place the second client on the right, choose **Manual selection** and **2** clients. Set Mainhand to the center screen and Offhand to the left screen. Give slot 2 the right screen and choose **Fill available space**, **Use full monitor (cover taskbar)** and **Remove Title Bars**.
+
+## Taskbars on side monitors
+
+1. Under **Multibox → Window settings**, select **Use full monitor (cover taskbar)** and **Remove Title Bars**, then choose **Apply layout**. With two stacked clients per side, the lower windows request fullscreen presentation from Windows when they extend into the taskbar area. The upper windows keep their size and position.
+2. Windows controls taskbar visibility as focus changes. If you also want the bars hidden over exposed desktop space or while another client is active, enable **Auto-hide all Windows taskbars**. Move the pointer to the screen edge to reveal a bar.
+3. Auto-hide is a **Windows setting for all apps and monitors**. Only this checkbox changes it in the Companion. It takes effect immediately and stays set after **Exit Companion**, independently of **Keep layout after Exit Companion**. Clear the same checkbox to turn it off, or change it in Windows under **Settings → Personalization → Taskbar**.
 
 ## Mouse focus and exit
 

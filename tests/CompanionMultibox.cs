@@ -226,17 +226,25 @@ namespace Offhand.Companion
                 Check(SquadClasses.Default(i) == defaults[i] && color.A == 255 && (color.ToArgb() & 0xFFFFFF) == colors[i],
                     "Wrong launch default or WoW class color at position " + (i + 1));
             }
+            // Older squad records have no explicit Offhand owner. A position swap
+            // (first.Order == 1) must not change who spans on reload.
+            string legacy = record.Replace("\"OffhandIndex\":0,", "");
+            Check(legacy != record && MultiboxSquad.Read(legacy).OffhandIndex == 0,
+                "A legacy squad must keep its first launch as the Offhand client.");
             squad.Version = 2;
+            squad.OffhandIndex = 1;
             first.Character = second.Character = null;
             foreach (string name in SquadClasses.Names) {
                 first.ClassName = second.ClassName = name;
                 record = squad.Encode();
                 copy = MultiboxSquad.Read(record);
-                Check(copy != null && copy.Members[0].ClassName == name && copy.Members[1].ClassName == name &&
+                Check(copy != null && copy.OffhandIndex == 1 && copy.Members[0].ClassName == name && copy.Members[1].ClassName == name &&
                     copy.Members[0].Order == 1 && copy.Members[0].Restore(moved) == a,
                     "Repeated class failed to retain both launch positions and geometry for " + name);
             }
             foreach (string invalid in new[] {
+                record.Replace("\"OffhandIndex\":1", "\"OffhandIndex\":-1"),
+                record.Replace("\"OffhandIndex\":1", "\"OffhandIndex\":2"),
                 record.Replace(first.ClassName, "Unknown"), record.Replace("\"Version\":2", "\"Version\":3"),
                 record.Replace("\"Order\":1", "\"Order\":\"invalid\""), record.Replace("\"Left\":0", "\"Left\":4294967296")
             })

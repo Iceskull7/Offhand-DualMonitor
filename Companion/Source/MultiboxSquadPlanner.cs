@@ -15,6 +15,14 @@ namespace Offhand.Companion
         // A saved squad adds classes and geometry to the same launch-order
         // matcher used by the default, unnamed plan.
         private bool LaunchOrderActive { get { return squadLaunches != null; } }
+        private bool AutomaticPlan { get { return LaunchOrderActive && !SquadActive; } }
+        private int OffhandIndexFor(int count)
+        {
+            int index = SquadActive ? squads[squadKey].OffhandIndex : AutomaticPlan ? 1 : 0;
+            return index < count ? index : 0;
+        }
+        private int PlannerOffhandIndex { get { return OffhandIndexFor(plannerSlots.Count); } }
+        private int PlannerOffhandNumber { get { return PlannerOffhandIndex + 1; } }
         private ComboBox squadPicker;
         private Button squadSave, squadEdit, squadDelete, manualNames;
         private Label squadStatus;
@@ -132,16 +140,25 @@ namespace Offhand.Companion
             string last;
             if (appSettings.TryGetValue(MultiboxSquad.Last, out last) && squads.ContainsKey(last) &&
                 !ChangingSquadBlocked()) ActivateSquad(last);
-            else {
-                if (last != ManualMode) {
-                    squadLaunches = new MultiboxLaunchOrder(plannerSlots.Count);
-                    BindSquadClients();
-                    if (plannerDisplays.Count > 1 && !plannerPreset.HasValue)
-                        SelectPlannerLayout("CenterSides");
-                    FillPlannerChoices();
-                }
+            else if (last == ManualMode) {
+                SetPlannerCount(Math.Min(countButtons.Length, Math.Max(1, plannerClients.Count)));
                 UpdateSquadPicker();
             }
+            else ActivateSquad(null);
+        }
+
+        private void StartAutomaticPlan()
+        {
+            // Reserve the complete layout even when only the first client is running.
+            plannerSlots.Clear();
+            plannerCountPinned = false;
+            plannerMain = plannerDisplays.Find(display => display.Primary);
+            plannerPreset = PlannerPreset.CenterSides;
+            ratioChosen = false;
+            squadLaunches = new MultiboxLaunchOrder(0);
+            int count = Math.Min(countButtons.Length, Math.Max(5, plannerClients.Count));
+            plannerSelected = OffhandIndexFor(count);
+            SetPlannerCount(count);
         }
 
         private string SquadKeyFor(string name)
@@ -186,7 +203,7 @@ namespace Offhand.Companion
                 int extra = plannerClients.Count - ready;
                 text = ready + "/" + plannerSlots.Count + " running  ·  " + (SquadActive
                     ? "Start WoW in numbered order. Drag tiles to change positions."
-                    : "First launch gets slot 1. Save as… adds classes to this layout.");
+                    : "Clients follow launch order. Offhand uses client " + PlannerOffhandNumber + ".");
                 if (SquadActive && squads[squadKey].Version == 1) text += "  ·  Choose Edit… to assign classes";
                 if (extra > 0) text += "  ·  " + extra + " unassigned";
                 if (squadDirty) text += "  ·  Unsaved changes";
@@ -238,8 +255,9 @@ namespace Offhand.Companion
             if (key == null || classes == null || classes.Length != plannerSlots.Count)
                 throw new InvalidOperationException("Review the squad and its client count before saving.");
             if (SquadNameTaken(name, saveAs)) throw new InvalidOperationException("This squad name is already in use.");
+            var launches = squadLaunches ?? new MultiboxLaunchOrder(plannerSlots.Count);
             if (saveAs && ChangingSquadBlocked() && (!plannerSpanActive || PlannerSpanClient == null ||
-                !PlannerSpanClient.SameWindow(new MultiboxLaunchOrder(1).Match(plannerClients)[0])))
+                !PlannerSpanClient.SameWindow(launches.Match(plannerClients)[PlannerOffhandIndex])))
                 throw new InvalidOperationException("Restore Offhand before assigning a new launch order.");
             if (PlannerSquadSpanMismatch || (PlannerSpanEnabled && (IsCustomSelection() || chkSingleSplit.Checked)))
                 throw new InvalidOperationException("Use a standard Offhand pair or disable the span before saving.");
@@ -250,7 +268,7 @@ namespace Offhand.Companion
             var squad = new MultiboxSquad {
                 Version = 2, Name = name, Layout = plannerLayout, Fit = WindowFit, Preset = plannerPreset,
                 Custom = plannerCustom, FullMonitor = multiboxFullMonitor.Checked, Borderless = multiboxTitles.Checked,
-                Main = MultiboxSquad.Screen.Of(plannerMain), Span = PlannerSpanEnabled,
+                Main = MultiboxSquad.Screen.Of(plannerMain), Span = PlannerSpanEnabled, OffhandIndex = PlannerOffhandIndex,
                 Mainhand = SavedScreen(PlannerMainhandMonitor), Workspace = SavedScreen(PlannerWorkspaceMonitor),
                 Members = new MultiboxSquad.Member[plannerSlots.Count]
             };
@@ -273,7 +291,7 @@ namespace Offhand.Companion
             squads[key] = squad;
             // Editing a name or saving a new position must not compact a gap
             // left by a closed client. Keep this session's launch matcher.
-            if (saveAs) squadLaunches = new MultiboxLaunchOrder(plannerSlots.Count);
+            squadLaunches = launches;
             squadKey = key;
             BindSquadClients();
             squadLoading = true;
@@ -324,19 +342,21 @@ namespace Offhand.Companion
             squadLoading = true;
             try {
                 bool leavingSquad = SquadActive;
+                bool leavingAutomatic = AutomaticPlan;
                 squadKey = key;
                 if (key == null) {
-                    squadLaunches = manual ? null : new MultiboxLaunchOrder(plannerSlots.Count);
-                    if (LaunchOrderActive) BindSquadClients();
-                    if (leavingSquad) ResetSquadSpan();
+                    squadLaunches = null;
+                    if (leavingSquad || PlannerSpanEnabled) ResetSquadSpan();
                     string saved;
                     multiboxFullMonitor.Checked = !appSettings.TryGetValue(FullMonitorKey, out saved) ||
                         !string.Equals(saved, bool.FalseString, StringComparison.OrdinalIgnoreCase);
+                    if (!manual) StartAutomaticPlan();
+                    else if (leavingAutomatic && plannerPreset.HasValue) SelectPlannerLayout(plannerPreset.ToString());
                 }
                 else {
                     var squad = squads[key];
                     plannerSlots.Clear();
-                    plannerSelected = 0;
+                    plannerSelected = squad.OffhandIndex;
                     plannerPreset = squad.Preset;
                     plannerLayout = squad.Layout;
                     plannerCustom = squad.Custom;

@@ -87,7 +87,7 @@ namespace Offhand.Companion
 {
     internal static class CompanionVersion
     {
-        internal const string Product = "1.2.2";
+        internal const string Product = "1.2.3";
         internal const string File = Product + ".0";
 
         // Installed Offhand addons compare this upstream writer version against their TOC minimum.
@@ -9510,12 +9510,12 @@ namespace Offhand.Companion
             {
                 if (whatsNew)
                 {
+                    AppendHelpSection(guide, sectionFont, "Automatic layout for five clients",
+                        "Automatic starts with Center + sides and Fill available space. Start the upper-left client first and your main client second. Client 3 goes below client 1. Clients 4 and 5 share the right display.",
+                        "Use Offhand span reserves client 2 and waits for the second launch. Select a single slot to use client 1 instead. Existing squads keep their saved layout and Offhand client.");
                     AppendHelpSection(guide, sectionFont, "Taskbars on side monitors",
                         "Select Use full monitor and Remove Title Bars, then apply the layout. Borderless windows that overlap the taskbar now request fullscreen presentation even when two clients share a display.",
                         "To hide the taskbar across the whole desktop, select Auto-hide all Windows taskbars. This Windows setting affects every app and stays in effect after Exit Companion. Clear it to turn auto-hide off.");
-                    AppendHelpSection(guide, sectionFont, "Automatic client assignment",
-                        "Multibox now matches windows by launch order even before you save a squad. Start WoW one client at a time. Choose a client count to reserve places for later launches. Select Manual selection to assign windows yourself.",
-                        "Center + sides keeps the side windows in place when you span the main window onto a free display above it. Use Span Offhand for slot 1 and Apply layout for the others.");
                     AppendHelpSection(guide, sectionFont, "Save squads in launch order",
                         "In Multibox, choose the client count and layout. Choose Save as… and name the squad. Choose a class for each client in the order you start WoW. You can set this up before opening the game.",
                         "Select a squad to match running windows by start time. The first client takes slot 1. Drag the class-colored tiles to move clients without changing launch order. Save updates this layout, and Edit… changes the squad name and classes.",
@@ -9523,7 +9523,7 @@ namespace Offhand.Companion
                     AppendHelpSection(guide, sectionFont, "Choose and arrange your WoW clients",
                         "Open Multibox and choose your client count. Center + sides places your main client between two stacks. Main + strip puts the other clients below it. Pick 16:9, 4:3 or Fill available space.",
                         "Drag a window to move it, drag a corner to resize it, or drop it in the center of another window to exchange positions. Edges snap together. Select Remove Title Bars for an exact game area, then choose Apply layout.",
-                        "Use Offhand span reserves slot 1 and the selected screens. Choose Span Offhand for that client and Apply layout for the others.");
+                        "Use Offhand span shows the reserved client and screens. Choose Span Offhand for that client and Apply layout for the others.");
                     AppendHelpSection(guide, sectionFont, "Activate windows by hovering",
                         "Enable Hover to activate windows to switch the active window when the pointer rests over it. The delay and bring-to-front controls change this Windows desktop setting for all applications.");
                     AppendHelpSection(guide, sectionFont, "Keep or restore window positions",
