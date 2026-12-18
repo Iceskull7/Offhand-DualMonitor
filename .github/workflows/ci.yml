@@ -47,6 +47,10 @@ jobs:
       - name: Validate addon load paths and compatibility evidence
         shell: pwsh
         run: |
+          python -m unittest discover -s tests -p test_bridge_audit.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge audit tests failed.' }
+          python scripts/audit-addon-bridges.py --check
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge resilience audit failed.' }
           python -m unittest discover -s tests -p test_compatibility_check.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Compatibility checker tests failed.' }
           python scripts/check-compatibility.py --skip-lua-tests --report dist/compatibility-check.json
@@ -61,12 +65,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Archive verifier tests failed.' }
           python -m unittest discover -s tests -p test_published_assets.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Release asset verification tests failed.' }
-          python -m unittest discover -s tests -p test_prepare_beta50.py -v
-          if ($LASTEXITCODE -ne 0) { throw 'Beta 50 and Companion Beta 7 staging tests failed.' }
+          python -m unittest discover -s tests -p 'test_prepare_beta*.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Release staging tests failed.' }
           ./package.ps1 -AddonOnly -Version ci
           python scripts/verify-addon-archive.py dist/Offhand-vci.zip --revision $env:GITHUB_SHA `
             --checksums dist/checksums-addon-vci-sha256.txt
           if ($LASTEXITCODE -ne 0) { throw 'Addon ZIP verification failed.' }
+
+      - name: Check DefaultUI++ release metadata for the Forever adapter
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_dpp_release.py
+          if ($LASTEXITCODE -ne 0) { throw 'DefaultUI++ release checker tests failed.' }
+          python scripts/check-dpp-release.py --warn-only
 
       - name: Replay reviewed OpenMap versions with the Offhand bridge
         shell: pwsh
@@ -76,7 +87,7 @@ jobs:
           if ($env:GITHUB_BASE_REF -eq 'main' -and $env:GITHUB_HEAD_REF -like 'addon/rc/*') {
             python scripts/test-openmap-providers.py --check-latest
           } else {
-            python scripts/test-openmap-providers.py
+            python scripts/test-openmap-providers.py --warn-latest
           }
           if ($LASTEXITCODE -ne 0) { throw 'OpenMap compatibility check failed.' }
 
@@ -116,6 +127,9 @@ jobs:
         shell: powershell
         run: |
           ./tests/companion-preferences.ps1
+          python tests/test_companion_localization.py
+          if ($LASTEXITCODE -ne 0) { throw 'Companion locale coverage failed' }
+          ./tests/companion-localization.ps1
           ./tests/companion-update-notices.ps1
           ./tests/companion-store-updates.ps1
           ./tests/companion-store-persistence.ps1

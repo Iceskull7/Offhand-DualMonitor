@@ -111,6 +111,8 @@ local function restartWith(spanAtLogin, mapOpen, bagOpen, characterOpen)
     end
     assert(WorldMapFrame.opens == (mapOpen and 1 or 0), "map must follow the state saved at quit")
     assert(ContainerFrameCombinedBags.opens == (bagOpen and 1 or 0), "bag must follow the state saved at quit")
+    assert((Offhand.Canvas.nativeBagRestoreRequests or 0) == (bagOpen and 1 or 0),
+        "only automatic native open requests count")
     assert(CharacterFrame.opens == (characterOpen and 1 or 0), "Character must follow the state saved at quit")
     assert(SocialUIFrame.opens == 0, "having a saved position must not reopen a closed panel")
 end
@@ -120,6 +122,57 @@ for _, spanned in ipairs({ false, true }) do
     restartWith(spanned, false, false, false)
     restartWith(spanned, true, false, true)
     restartWith(spanned, false, true, false)
+end
+
+-- A saved backpack can become stale between scheduling and the bag timer.
+local function delayedBagRestore(change, mode)
+    OffhandDB = {enabled=true, firstRunComplete=true, savedMainPositions={},
+        savedWorkspacePositions={ContainerFrameCombinedBags={x=300, y=500}},
+        openWorkspacePanels={ContainerFrameCombinedBags=true}}
+    OffhandCharDB = {}
+    local dispatch, settle, metrics, addon = startSession(true)
+    local restricted, lockdown = false, false
+    local oldLockdown = InCombatLockdown
+    InCombatLockdown = function() return lockdown end
+    addon.MainhandGeometry = {IsPlayerCombatRestricted=function() return restricted or lockdown end}
+    addon.Canvas:RestorePersistentFrames(mode)
+    local function close()
+        addon.Canvas:SetWorkspacePanelOpen(ContainerFrameCombinedBags, false)
+    end
+    if change == "close" then close()
+    elseif change == "unspan" then metrics.isSpanned = false
+    elseif change == "profile" then
+        addon.db = {enabled=true, nativeBackpackWorkspaceOpen=true, savedWorkspacePositions={}}
+    elseif change == "off" then addon.db.restoreWorkspaceOnReload = false
+    elseif change == "input" then addon.IsBlizzardInputReserved = function() return true end
+    elseif change == "provider" then addon.HasCustomBagAddon = function() return true end
+    elseif change == "logout" then addon._loggingOut = true
+    elseif change == "unit" then restricted = true
+    else lockdown = true end
+    settle()
+    local function check(n)
+        assert(ContainerFrameCombinedBags.opens == n and (addon.Canvas.nativeBagRestoreRequests or 0) == n,
+            change .. " should leave " .. n .. " automatic bag opens")
+    end
+    check(0)
+    if change == "combat-close" then close() end
+    if change == "combat-provider" then addon.HasCustomBagAddon = function() return true end end
+    if change == "logout" then InCombatLockdown = oldLockdown return end
+    restricted, lockdown = false, false
+    dispatch("PLAYER_REGEN_ENABLED")
+    if change == "combat-reenter" then lockdown = true end
+    settle()
+    if change == "combat-reenter" then check(0) lockdown = false end
+    dispatch("PLAYER_REGEN_ENABLED")
+    settle()
+    check((change == "combat" or change == "unit" or change == "combat-reenter") and 1 or 0)
+    InCombatLockdown = oldLockdown
+end
+
+for _, change in ipairs({"close", "combat", "combat-close", "combat-provider", "combat-reenter",
+    "unit", "profile", "unspan", "off", "input", "provider", "logout"}) do
+    delayedBagRestore(change, "reload")
+    delayedBagRestore(change, "lock")
 end
 
 -- On restored-window login, OpenMap 0.8.15 can reset an unreachable saved
@@ -275,6 +328,12 @@ local function reloadWithBaganator(nativeState, newOwner, previousOwner)
         OffhandDB.nativeBackpackWorkspacePosition = position
         OffhandDB.savedWorkspacePositions[native:GetName()] = position
         OffhandDB.openWorkspacePanels[native:GetName()] = true
+    elseif nativeState == "default" or nativeState == "defaultClosed" then
+        function native:GetLeft() return self.x end
+        function native:GetTop() return self.y end
+        native.GetEffectiveScale = UIParent.GetEffectiveScale
+        native:Show()
+        if nativeState == "defaultClosed" then native:Hide() end
     elseif nativeState == "mainhand" then
         native.x = 1740
         OffhandDB.savedMainPositions[native:GetName()] = {x = native.x, y = native.y}
@@ -289,6 +348,10 @@ local function reloadWithBaganator(nativeState, newOwner, previousOwner)
         end
     end
     logout("PLAYER_LOGOUT")
+    if nativeState == "default" then
+        assert(not OffhandDB.nativeBackpackWorkspacePosition and not OffhandDB.savedWorkspacePositions[native:GetName()],
+            "a one-time handoff must not save a default placement")
+    end
     local event, settle, metrics, shows = startBagSession(newOwner, false)
     event("PLAYER_ENTERING_WORLD", false, true)
     settle()
@@ -299,7 +362,7 @@ local function reloadWithBaganator(nativeState, newOwner, previousOwner)
         bag:Hide()
         settle()
     end
-    local expected = nativeState == "open" and newOwner == "Baganator"
+    local expected = (nativeState == "open" or nativeState == "default") and newOwner == "Baganator"
     local waitedForCharacter = false
     if expected then
         Syndicator.API.GetCurrentCharacter = function() waitedForCharacter = true end
@@ -328,6 +391,8 @@ local function reloadWithBaganator(nativeState, newOwner, previousOwner)
     end
 end
 
+reloadWithBaganator("default", "Baganator")
+reloadWithBaganator("defaultClosed", "Baganator")
 reloadWithBaganator("open", "Baganator")
 reloadWithBaganator("closedWhileWaiting", "Baganator")
 reloadWithBaganator("closed", "Baganator")

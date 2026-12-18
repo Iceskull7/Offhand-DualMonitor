@@ -47,12 +47,31 @@ UI addon profiles. The larger UI canvas can shift custom interfaces, including
 Ellesmere and Naowh setups, so some panels may need repositioning.
 
 1.  **Install the Addon:** Download the addon from [CurseForge](https://www.curseforge.com/wow/addons/offhand) or install it via your preferred addon manager. For a manual ZIP install, extract the `Offhand` folder into `Interface/AddOns`. The main addon’s TOC files must be directly inside `Interface/AddOns/Offhand`; `Interface/AddOns/Offhand/Offhand/Offhand_Forever.toc` is one folder too deep.
-2.  **Choose a spanning method:** On Windows, we recommend the [Microsoft Store Companion](https://apps.microsoft.com/detail/9PL4PW84Q90W) for exact monitor geometry and borderless placement, especially with mixed resolutions or stacked displays. The [manual/FancyZones guide](https://offhandwow.com/manual-spanning.html) remains available without an Offhand executable. For the published portable download, extract the [Companion 2.1.9-beta.7 ZIP](https://github.com/N4UX-GIT/Offhand-DualMonitor/releases/download/v2.1.9-beta.7/Offhand-Companion-v2.1.9-beta.7.zip) outside the WoW installation. After **Span WoW Now** succeeds, you may select **Exit Companion**; the current WoW window remains spanned. Leave it running only when you want automatic spanning, display-disconnect recovery, topology-file repair, or the Forever compatibility bridge. Review [SECURITY.md](SECURITY.md) before choosing an executable path.
+2.  **Choose a spanning method:** On Windows, we recommend the [Microsoft Store Companion](https://apps.microsoft.com/detail/9PL4PW84Q90W) for exact monitor geometry and borderless placement, especially with mixed resolutions or stacked displays. The [manual/FancyZones guide](https://offhandwow.com/manual-spanning.html) remains available without an Offhand executable. For the published portable download, extract the [Companion 2.1.9-beta.9 ZIP](https://github.com/N4UX-GIT/Offhand-DualMonitor/releases/download/v2.1.9-beta.9/Offhand-Companion-v2.1.9-beta.9.zip) outside the WoW installation. After **Span WoW Now** succeeds, you may select **Exit Companion**; the current WoW window remains spanned. Leave it running only when you want automatic spanning, display-disconnect recovery, topology-file repair, or the Forever compatibility bridge. Review [SECURITY.md](SECURITY.md) before choosing an executable path.
 
 [Linux Companion packages](https://github.com/N4UX-GIT/Offhand-DualMonitor/tree/main/Companion/Linux#install) are available for testing. Linux by Abysmal Kabal. Join the [Offhand Discord](https://discord.gg/J2P3SM6pAY) for Linux feedback and experimental macOS builds. The portable ZIP in this release contains the Windows application. For its experimental Wine path, read [Companion/Linux.md](Companion/Linux.md).
 When used under Wine, the Companion must be launched as the same user, in WoW's exact `WINEPREFIX`,
 and with the same Wine/Proton runner version as Battle.net/WoW. The Linux guide
 includes a Lutris pre-launch example and addon extraction troubleshooting.
+
+### Separate layouts for one and two screens on Retail and Forever
+
+For first setup, save your HUD on one screen and start the guide. Span WoW
+when prompted, confirm placement and choose **Create Mainhand HUD Layout**.
+If Offhand can read both layouts and your library is empty, it saves and
+links **One screen** and **Two screens** automatically. On Retail, use a
+keyboard and mouse.
+
+After **Restore Window** or **Span WoW Now**, confirm **Apply** in WoW and
+reload if prompted before editing. Already set up? In **Edit Mode > Layout >
+Offhand Layouts**, use **Save as new** for each setup. Under **Manage layouts**,
+link each copy to its screen setup and optionally a panel preset.
+
+Blizzard layouts stay in place. Import is optional and works with all five
+character slots full. Applying the first copy needs a free character slot.
+Offhand reuses that slot for other copies with the same input style.
+DefaultUI++ and ElvUI manage their own profiles.
+See the [layout guide](https://github.com/N4UX-GIT/Offhand-DualMonitor/blob/main/docs/EDIT-MODE-LIBRARY.md).
 
 ### Wrath 3.3.5a on Windows
 

@@ -2860,6 +2860,33 @@ do
     C_EditMode.SetActiveLayout = function(id) layoutData.activeLayout=id end
     Constants.EditModeConsts.EditModeMaxLayoutsPerType = 5
 
+    -- Simulate a first setup where the native list is already full before
+    -- Offhand has any saved ownership. Use a real custom row as the source.
+    do
+        local priorData, priorDB, priorChar = layoutData, OffhandDB, OffhandCharDB
+        OffhandDB, OffhandCharDB = {}, {}
+        layoutData = {activeLayout=#presetLayouts+6, layouts={copyTable(accountRows[1])}}
+        for i=1,5 do
+            local row = copyTable(preset)
+            row.layoutType, row.layoutName = 2, "Personal " .. i
+            row.systems[1].anchorInfo.offsetX = 100+i
+            table.insert(layoutData.layouts, row)
+        end
+        for attempt=1,2 do
+            local ok, reason = addon.Mainhand:CreateOrUpdateEditModeLayout()
+            assert(not ok and reason == "maximum" and writes == 0 and additions == 0
+                and not OffhandCharDB.mainhandLayout and layoutData.activeLayout == #presetLayouts+6,
+                "a full first setup and its retry must defer without writing or claiming any layout")
+            assert(#layoutData.layouts == 6 and layoutData.layouts[1].layoutName == "Account 1")
+            for i=1,5 do
+                local row = layoutData.layouts[i+1]
+                assert(row.layoutType == 2 and row.layoutName == "Personal " .. i
+                    and row.systems[1].anchorInfo.offsetX == 100+i)
+            end
+        end
+        layoutData, OffhandDB, OffhandCharDB = priorData, priorDB, priorChar
+    end
+
     local legacyContext = addon.Mainhand:GetHUDTransferSource()
     assert(legacyContext.generatedActive and legacyContext.characterOwned == false,
         "a shared layout remains available for preview, but must not skip character HUD creation")
@@ -2877,6 +2904,39 @@ do
         and layoutData.layouts[5].systems[1].anchorInfo.offsetX == 71
         and layoutData.layouts[6].systems[1].anchorInfo.offsetX == 71,
         "compatible legacy placements must copy into the character layout and leave the shared layout intact")
+
+    -- A build without the DPP bridge stored only the existing chat owner.
+    -- Loading the bridge adds the suite's module names to the signature.
+    do
+        local record = OffhandCharDB.mainhandLayout
+        local prior = record.ownershipSignature
+        dofile("tests/support/core-bridges.lua").Load(addon, {
+            "Bridges/Chattynator/Bridge.lua", "Bridges/DefaultUIPlusPlus/Bridge.lua",
+        })
+        Chattynator = {}
+        record.ownershipSignature = "Chattynator"
+        local options = {}
+        function options:On() end
+        function options:Modules()
+            local list = {}
+            for _, key in ipairs({"actionbars", "statusbars", "unitframes", "groupframes", "minimap", "chat", "windows"}) do
+                list[#list + 1] = {key = key, state = "enabled"}
+            end
+            return list
+        end
+        DefaultUIPlusPlus = {OptionsAPI = function() return options end}
+        local copy = addon.Mainhand:GetHUDTransferSource()
+        assert(copy and copy.generatedActive and copy.characterOwned and copy.transferReview
+            and addon.Mainhand:GetCharacterSetupLayoutStatus().transferReview,
+            "DefaultUI++ should allow review of the active character layout after a suite-only ownership gain")
+        assert(record.ownershipSignature == "Chattynator" and writes == 1, "preview must not accept ownership")
+        layoutData.activeLayout = 1
+        assert(not addon.Mainhand:GetHUDTransferSource().generated, "inactive character layout requires setup")
+        layoutData.activeLayout = 9
+        Chattynator = nil
+        assert(not addon.Mainhand:GetHUDTransferSource().generated, "losing a prior owner still requires setup")
+        record.ownershipSignature, DefaultUIPlusPlus = prior, nil
+    end
 
     eui = true
     layoutData.activeLayout = 1
@@ -3304,7 +3364,7 @@ for _,eui in ipairs({false,true}) do
   EllesmereUI={IsUnlockAnchored=function() return false end,
    GetActiveProfileData=function() return {} end,
    _unlockRegisteredElements={Bar4=element(60,.8),Bar5=element(40,1.1)}}
-  dofile("tests/support/core-bridges.lua").Load(addon,{"Bridges/EllesmereUI/Layout.lua"})
+  dofile("tests/support/core-bridges.lua").Load(addon,{"Bridges/Shared/HUDGeometry.lua", "Bridges/Shared/HUDPreview.lua", "Bridges/EllesmereUI/Layout.lua"})
  end
  for _,barScale in ipairs({.65,1,1.25}) do
  MultiBarRight.scale,MultiBarLeft.scale=barScale,barScale*.9

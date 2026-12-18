@@ -259,7 +259,7 @@ namespace Offhand.Companion
                 plannerAppliedSpan = applied;
                 if (plannerSpanActive) plannerUseSpan.Checked = true;
                 else if (SquadActive && activeChanged) plannerUseSpan.Checked = squadSpanRequested;
-                plannerUseSpan.Enabled = !plannerSpanActive && !spanInProgress;
+                plannerUseSpan.Enabled = !plannerSpanActive && !spanInProgress && spanVerificationTimer == null;
                 plannerSpanDetails.Visible = plannerSpanStatus.Visible = PlannerSpanEnabled;
                 if (selected != null || (suggestedSpanClient != null && !plannerClients.Exists(suggestedSpanClient.SameWindow)))
                     suggestedSpanClient = null;
@@ -360,11 +360,11 @@ namespace Offhand.Companion
         {
             bool reuseSetup = IsCustomSelection() || chkSingleSplit.Checked;
             bool available = remoteState == RemoteDesktop.State.Local && !spanInProgress;
-            bool editable = available && !plannerSpanActive;
+            bool editable = available && !plannerSpanActive && spanVerificationTimer == null;
             bool valid = reuseSetup ? spanSetupPlan != null : PlannerSpanDisplays().Count == 2;
             plannerMainPicker.Enabled = plannerWorkspacePicker.Enabled = editable && !reuseSetup;
             plannerSpanPicker.Enabled = editable && !LaunchOrderActive;
-            plannerSpanAction.Enabled = editable && valid && PlannerSpanClient != null && standardRespanTimer == null;
+            plannerSpanAction.Enabled = editable && valid && PlannerSpanClient != null;
             plannerRestoreAction.Enabled = available && plannerSpanActive;
             plannerSpanStatus.Text = PlannerSquadSpanMismatch
                 ? "The active Offhand span differs from this plan. Restore Offhand before applying the layout."
@@ -375,7 +375,8 @@ namespace Offhand.Companion
                 : !valid ? "Choose two different displays for Offhand."
                 : LaunchOrderActive && PlannerSpanClient == null ? "Waiting for slot " + PlannerOffhandNumber + ". Start WoW in launch order."
                 : "Span Offhand applies slot " + PlannerOffhandNumber + ". Apply layout places the other clients.";
-            if (!PlannerSquadSpanMismatch && PlannerSpanClient != null && layoutNoticeProcessId == PlannerSpanClient.Pid && layoutNoticeIsFailure)
+            if (!PlannerSquadSpanMismatch && PlannerSpanClient != null && layoutNoticeProcessId == PlannerSpanClient.Pid
+                && (layoutNoticeIsFailure || lblLayoutNotice.Text == CheckingSpan || lblLayoutNotice.Text == ReloadLayoutInstruction))
                 plannerSpanStatus.Text = lblLayoutNotice.Text;
         }
 
@@ -412,7 +413,9 @@ namespace Offhand.Companion
                 finally { refreshingDisplayControls = false; }
             }
             bool applied = restore ? InvokeRestoreWindow(true) : InvokeSpanWindow(true);
-            if (applied) SetMultiboxResult(restore ? "Offhand window restored." : ReloadLayoutInstruction);
+            // The upstream stability check publishes the reload notice only after confirmation.
+            if (applied && restore) SetMultiboxResult("Offhand window restored.");
+            else if (applied) plannerLastAction = null;
             MultiboxClients();
         }
     }

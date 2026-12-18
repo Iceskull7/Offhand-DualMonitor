@@ -219,7 +219,7 @@ namespace Offhand.Companion
 
         private bool ChangingSquadBlocked()
         {
-            return spanInProgress || plannerSpanActive || spannedPids.Count != 0 || standardRespanTimer != null;
+            return spanInProgress || plannerSpanActive || spannedPids.Count != 0 || spanVerificationTimer != null;
         }
 
         private void BindSquadClients()

@@ -1,6 +1,16 @@
 # Offhand Multibox Companion
 
-**Version 1.2.3** makes the second launch the main client in **Automatic · launch order**. The planner starts with five slots, **Center + sides** and **Fill available space**. Offhand waits for client 2 even if only client 1 is running.
+**Version 1.2.4** integrates the Windows Companion changes from [Offhand 2.1.9 Beta 9](https://github.com/N4UX-GIT/Offhand-DualMonitor/releases/tag/v2.1.9-beta.9). **Automatic · launch order** keeps client 2 in the center. The planner starts with five slots, **Center + sides** and **Fill available space**.
+
+## What changed
+
+- When you span a client, confirm you are in game and ready. The Companion checks that WoW keeps the new size. Wait for the confirmation before following any reload prompt. Setup's optional auto-span waits until you complete a span with **Don't ask again** selected.
+- The Companion warns when Windows is low on memory. Critical memory pressure pauses automatic spanning. Monitoring can reselect a single WoW Forever client after a restart. Multibox continues to match clients by launch order.
+- Setup, Advanced and the guided tour follow the Windows language. The globe next to Help lets you choose a language. Exit and reopen the Companion to apply it. The Multibox controls remain in English.
+
+This ZIP contains the portable fork Companion. The [Offhand Beta 53 addon](https://github.com/N4UX-GIT/Offhand-DualMonitor/releases/download/v2.1.5-beta.53/Offhand-v2.1.5-beta.53.zip) is a separate download for the new HUD and workspace features. Keep using the fork's Offhand.exe for Multibox.
+
+## Default layout
 
 | Left display | Main display | Right display |
 | --- | --- | --- |

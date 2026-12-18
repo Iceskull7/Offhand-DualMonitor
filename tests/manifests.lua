@@ -25,7 +25,7 @@ for _, toc in ipairs(tocs) do
     assert(text:match("## Version:%s*2%.1%.5"), "Matching 2.1.5 addon version missing: " .. toc)
     assert(text:match(releaseMarker) == release, "Shared release marker differs from Offhand.toc: " .. toc)
     assert(text:match("## X%-Offhand%-Companion%-Version:[ \t]*2%.1%.9[ \t]*\r?\n"), "Matching Companion version marker missing: " .. toc)
-    assert(text:match("## X%-Offhand%-Companion%-Release:[ \t]*beta%.7[ \t]*\r?\n"), "Companion beta release marker missing: " .. toc)
+    assert(text:match("## X%-Offhand%-Companion%-Release:[ \t]*beta%.9[ \t]*\r?\n"), "Companion beta release marker missing: " .. toc)
     assert(text:match("## X%-Offhand%-Companion%-Protocol:%s*1"), "Companion protocol marker missing: " .. toc)
     assert(text:match("## X%-Offhand%-Companion%-Min%-Version:%s*2%.1%.2%-beta%.19"), "Companion minimum version marker missing: " .. toc)
     assert(text:match(addonReleaseMarker) == release, "Addon release marker differs from Offhand.toc: " .. toc)
@@ -171,6 +171,8 @@ assert(compatibilityIndex and frameStateIndex and panelRegistryIndex and canvasP
     "Canvas support services must load together immediately before Canvas")
 assert(addonEscapeIndex and addonEscapeIndex + 1 == compatibilityIndex,
     "addon settings Escape adapters must load before Canvas persistence initialization")
+assert(main[addonEscapeIndex - 2] == "Core/AddonResilience.lua",
+    "addon resilience must load before registry and manual placement consumers")
 assert(main[addonEscapeIndex - 1] == "Core/AddonWindowCatalog.lua",
     "the addon window catalog must load before the Escape adapter")
 assert(main[canvasIndex + 1] == "Core/LearnedAddonWindows.lua",
@@ -265,11 +267,18 @@ local expectedAnchorBridges = {
     "Bridges/EasyFishing/Bridge.lua",
     "Bridges/EllesmereUI/Bridge.lua",
     "Bridges/EllesmereUI/Bags.lua",
+    "Bridges/Shared/HUDGeometry.lua",
+    "Bridges/Shared/HUDPreview.lua",
+    "Bridges/Shared/HUDProfiles.lua",
     "Bridges/EllesmereUI/Layout.lua",
     "Bridges/EllesmereUI/Preview.lua",
     "Bridges/EllesmereUI/Scale.lua",
     "Bridges/EllesmereUI/Windows.lua",
+    "Bridges/DefaultUIPlusPlus/Bridge.lua",
+    "Bridges/DefaultUIPlusPlus/Layout.lua",
     "Bridges/ElvUI/Bridge.lua",
+    "Bridges/ElvUI/Editor.lua",
+    "Bridges/ElvUI/Layout.lua",
     "Bridges/ElvUI/Bags.lua",
     "Bridges/EnhanceQoL/Bridge.lua",
     "Bridges/FlareUI/Bridge.lua",

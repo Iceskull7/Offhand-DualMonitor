@@ -2,6 +2,38 @@
 
 Stable IDs for reports that require follow-up across test sessions.
 
+## Windows Companion Beta 8 follow-up | Forever layout recovery
+
+**Writer fixed in the private Beta 8 candidate.** The
+[writer](../Companion/Source/Program.cs) scopes both saved tables per
+character, keeps the schema 1 character array and indexes eligible libraries
+by GUID. The [reader replay](../tests/fixtures/companion-layout-recovery.lua)
+uses generated Lua and the released Beta 51 reader. It covers file order,
+ambiguous ownership, existing disk data and stale or consumed snapshots.
+
+**Addon follow-up.** When the player GUID first becomes available after
+the generated file runs, [Beta 51](EDIT-MODE-LIBRARY.md#storage-and-recovery)
+can recover character settings but skips the missing library. Keep the
+conservative fallback until the addon can look up the matching library
+after identity resolves. Preserve disk precedence and Beta 7 compatibility.
+This is a fixture result. No live character files were removed to force recovery.
+
+## Mixed-height displays | top HUD outside the visible game area
+
+The [Beta 8 retest](COMPANION-NEXT-RELEASE-PREPARATION.md#mixed-height-hud-retest-on-16-december)
+confirmed correct game and workspace bounds. As in the
+[Beta 7 run](BETA51-RETAIL-QA.md), creating a matching Retail Mainhand
+HUD brought the minimap, buffs and tracker into view across reload and
+a second span. Check whether returning users can find this action when
+their saved geometry changes.
+
+**Forever follow-up.** With DefaultUI++ 0.8.4 and the existing profile,
+applying the linked Blizzard copy left the minimap and top bar above
+the shorter display. The native minimap and buffs fit with DefaultUI++
+disabled, but login also changed the active layout from 9 to 5. Retest
+with the same working layout and a matching DefaultUI++ profile. Check
+the one-screen bar as well. Keep this separate from Companion window sizing.
+
 ## Retail housing décor right-click blocked
 
 CurseForge comment 100065537 reports that right-clicking a housing décor item in a bag prompts WoW to disable Offhand or ignore a blocked action. Ignoring the prompt leaves the item in the bag and unlearned. The reporter could learn it after disabling Offhand. The item ID, bag provider and mode, client and addon builds, and first taint stack are unknown. [CurseForge comment](https://www.curseforge.com/wow/addons/offhand/comments#c100065537)

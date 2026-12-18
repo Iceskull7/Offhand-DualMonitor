@@ -86,7 +86,7 @@ try {
         $source -notmatch 'AutoScroll = true') {
         throw 'Companion must scale its 96-DPI dashboard geometry linearly and remain scrollable at enlarged display scales.'
     }
-    if ($source -notmatch 'AddLog\("Addon verification: " \+ status\.Reason\)') {
+    if ($source -notmatch 'AddLog\(Loc\.T\("Addon verification: "\) \+ status\.Reason\)') {
         throw 'The Activity Log must retain the complete client-specific addon verification diagnostic.'
     }
     if ($source -notmatch 'configLayout = CreateDashboardGrid' -or
@@ -95,7 +95,7 @@ try {
         $source -match 'RegisterHotKey|UnregisterHotKey|WM_HOTKEY|0x0312') {
         throw 'Companion configuration must use separate measured layout columns without restoring global hotkeys.'
     }
-    if ($source -notmatch 'Text = "Auto-span WoW on launch"') {
+    if ($source -notmatch 'Text = Loc\.T\("Auto-span WoW on launch"\)') {
         throw 'Companion auto-span caption must remain concise enough for enlarged DPI layouts.'
     }
     $packager = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\package.ps1') -Raw
@@ -170,12 +170,13 @@ try {
         throw 'Companion release archives must include their exact version in the filename.'
     }
     $releaseBase = 'https://github.com/N4UX-GIT/Offhand-DualMonitor/releases'
-    $publicPortable = '2.1.9-beta.7'
+    $publicPortable = '2.1.9-beta.9'
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Offhand.toc') -Raw
     $baseVersion = [regex]::Match($manifest, '(?m)^## X-Offhand-Companion-Version:\s*(\S+)').Groups[1].Value
     $channel = [regex]::Match($manifest, '(?m)^## X-Offhand-Companion-Release:\s*(\S+)').Groups[1].Value
     if (-not $baseVersion -or -not $channel) { throw 'Missing paired Companion version in Offhand.toc.' }
-    $preparedVersion = "$baseVersion-$channel"
+    if ("$baseVersion-$channel" -ne $publicPortable) { throw 'The addon must pair with the reviewed portable Companion.' }
+    $preparedVersion = $publicPortable
     $releasePrep = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\docs\COMPANION-NEXT-RELEASE-PREPARATION.md') -Raw
     if (-not $releasePrep.Contains("Windows Companion $preparedVersion") -or
         -not $source.Contains("const string AddonCompatibility = `"$preparedVersion`"")) {

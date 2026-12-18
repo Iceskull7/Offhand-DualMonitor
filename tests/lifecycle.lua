@@ -221,6 +221,45 @@ addon.Viewport = { GetMetrics = function() return {
 } end }
 assert(loadfile("UI/Controls.lua"))("Offhand", addon)
 addon.UIControls.FitDialog = function() return 0.8 end
+do
+    local originalForever = addon.isForever
+    local oldSpecial = UISpecialFrames
+    UISpecialFrames = {"OtherPanel"}
+    addon.isForever = true
+    local key, applied, cancelled = "OFFHAND_DISPLAY_SWITCH", 0, 0
+    local request = {}
+    StaticPopupDialogs[key] = {
+        text = "Load %s?", button1 = "Apply", button2 = "Cancel",
+        offhandAcceptBeforeHide = true,
+        OnAccept = function(frame, data)
+            assert(frame.shown and request == data)
+            applied = applied + 1
+        end,
+        OnCancel = function() cancelled = cancelled + 1 end,
+    }
+    local offer = addon:ShowPopup(key, "One screen", nil, request)
+    assert(offer == safePrompt and staticShows == 0, "Forever display offer entered Blizzard popup pool")
+    assert(UISpecialFrames[2] == offer.name, "keyboard display offers must still close on Escape")
+    offer.accept.scripts.OnClick()
+    assert(applied == 1 and not offer.shown and #UISpecialFrames == 1)
+    addon:ShowPopup(key, "Two screens", nil, request).cancel.scripts.OnClick()
+    assert(cancelled == 1 and not offer.shown)
+    addon:ShowPopup(key, "One screen", nil, request)
+    addon:HidePopup(key)
+    assert(not offer.shown and staticHides == 0 and staticShows == 0)
+    for _, event in ipairs({"PLAYER_CAMPING", "PLAYER_QUITING"}) do
+        addon.WhatsNew = {afterRecovery = function() error("guide during countdown") end}
+        addon:ShowPopup(key, "One screen", nil, request)
+        events.OnEvent(nil, event)
+        assert(not addon.WhatsNew.afterRecovery)
+        addon.WhatsNew = nil
+        assert(not offer.shown and applied == 1 and #UISpecialFrames == 1)
+        assert(UISpecialFrames[1] == "OtherPanel" and staticHides == 0)
+    end
+    UISpecialFrames = oldSpecial
+    StaticPopupDialogs[key] = nil
+    addon.isForever = originalForever
+end
 StaticPopupDialogs.OFFHAND_WIZARD_SKIP_MAINHAND_LAYOUT = {
     text = 'Confirm', button1 = 'Finish', button2 = 'Back',
     OnAccept = function(_, callback) callback() end,
@@ -233,6 +272,8 @@ assert(prompt.strata == 'TOOLTIP' and staticShows == 0 and prompt.width == 440
     "short confirmations should size to their text and action row")
 assert(prompt.points[1][2] == UIParent and prompt.points[1][4] == 2072 / 0.8,
     'setup confirmation must use Mainhand geometry, not a stale anchor')
+events.OnEvent(nil, "PLAYER_CAMPING")
+assert(prompt.shown, "the logout handler must leave unrelated prompts alone")
 prompt.accept.scripts.OnClick()
 assert(confirmed == 1 and not prompt.shown, 'owned setup confirmation must preserve callback data')
 -- Guide placement and the HUD completion/reload prompts must never enter the
@@ -317,6 +358,13 @@ local reminderCharacter = OffhandCharDB
 local reminderEditMode = addon.HasBlizzardEditMode
 OffhandCharDB = {mainhandLayoutDeferred = true}
 addon.HasBlizzardEditMode = function() return true end
+do
+    local previous = addon.EditModeLibrary
+    addon.EditModeLibrary = {HandlesDisplaySetup = function() return true end}
+    assert(not addon:RefreshMainhandLayoutAttention() and not addon._hudSetupReminderShown
+        and OffhandCharDB.mainhandLayoutDeferred, "a display link defers the reminder without declining it")
+    addon.EditModeLibrary = previous
+end
 assert(addon:RefreshMainhandLayoutAttention() and prompt.popupKey == "OFFHAND_HUD_SETUP_REMINDER",
     "previously skipped HUD setup must offer recovery at the next entry check")
 assert(not addon:RefreshMainhandLayoutAttention(), "HUD reminders must not repeat in one UI session")
@@ -664,6 +712,17 @@ local originalRunOrQueueCombat = addon.RunOrQueueCombat
 local queuedDisplayWork = {}
 addon.RunOrQueueCombat = function(_, callback) queuedDisplayWork[#queuedDisplayWork + 1] = callback end
 local appliesBeforeQueue, restoresBeforeQueue = displayApplies, displayRestores
+local oldLibrary, oldHUD = addon.EditModeLibrary, addon.HUD
+local dismissals, offers = 0, 0
+addon.EditModeLibrary = {
+    HasLinks=function() return true end,
+    DismissDisplayOffer=function() dismissals=dismissals+1 end,
+    ObserveDisplay=function() end,
+}
+addon.HUD = {UpdateForeverRecoveryLayout=function()
+    assert(not addon._displayGeometryTransitionActive)
+    offers=offers+1
+end}
 initOnEvent(nil, "DISPLAY_SIZE_CHANGED")
 displayTimers[#displayTimers].fn()
 initOnEvent(nil, "DISPLAY_SIZE_CHANGED")
@@ -674,7 +733,10 @@ assert(displayApplies == appliesBeforeQueue and displayRestores == restoresBefor
         and addon._displayGeometryTransitionActive,
     "a superseded combat-queued resize must not restore layout or end the newer transition")
 assert(displayGuideRefreshes == 1, "stale queued geometry must not refresh guide readiness")
+assert(dismissals==2 and offers==0)
 queuedDisplayWork[2]()
+assert(offers==1)
+addon.EditModeLibrary,addon.HUD = oldLibrary,oldHUD
 assert(displayApplies == appliesBeforeQueue + 1 and displayRestores == restoresBeforeQueue + 1
         and not addon._displayGeometryTransitionActive,
     "only the latest combat-queued display reset may restore the settled layout")

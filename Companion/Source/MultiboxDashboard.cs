@@ -1026,7 +1026,8 @@ namespace Offhand.Companion
             UpdateSquadStatus();
             for (int i = 0; i < countButtons.Length; i++) {
                 bool chosen = plannerSlots.Count == i + 1;
-                countButtons[i].Enabled = !plannerSpanActive || OffhandIndexFor(i + 1) == PlannerOffhandIndex;
+                countButtons[i].Enabled = (!plannerSpanActive && spanVerificationTimer == null) ||
+                    OffhandIndexFor(i + 1) == PlannerOffhandIndex;
                 countButtons[i].BackColor = chosen ? PlannerGold : PlannerField;
                 countButtons[i].ForeColor = chosen ? PlannerNavy : PlannerText;
                 countButtons[i].FlatAppearance.BorderColor = chosen ? PlannerGold : PlannerLine;

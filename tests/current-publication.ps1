@@ -13,6 +13,7 @@ function Get-ManifestVersion($versionKey, $releaseKey) {
 }
 $addon = Get-ManifestVersion 'Version' 'X-Offhand-Addon-Release'
 $compatibility = Get-ManifestVersion 'X-Offhand-Companion-Version' 'X-Offhand-Companion-Release'
+if ($compatibility -ne '2.1.9-beta.9') { throw "Review the addon pairing before packaging $compatibility." }
 $source = Get-Content -Raw -LiteralPath (Join-Path $root 'Companion/Source/Program.cs')
 if (-not $source.Contains("const string AddonCompatibility = `"$compatibility`"")) {
     throw 'The fork compatibility version must match the upstream Companion specified in Offhand.toc.'

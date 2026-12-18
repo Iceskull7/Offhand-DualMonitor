@@ -361,8 +361,10 @@ namespace Offhand.Companion
                     var help = One<Button>(form, button => button.Text == "?");
                     if (help.Left < 0 || help.Right > help.Parent.ClientSize.Width)
                         throw new Exception("Header help button escaped responsive layout");
-                    if (Descendants(help.Parent).Any(control => control is LinkLabel || (control is Button && control != help)))
-                        throw new Exception("Only the in-app Help button should be present in the dashboard header.");
+                    var language = One<Button>(help.Parent, button => button.Name == "Language");
+                    if (help.Bounds.IntersectsWith(language.Bounds) || !help.Parent.ClientRectangle.Contains(language.Bounds)
+                        || Descendants(help.Parent).Any(control => control is LinkLabel || (control is Button && control != help && control != language)))
+                        throw new Exception("The header must fit the Help and Language buttons without external links.");
                     if (stack.Right > viewport.ClientSize.Width - viewport.Padding.Right || viewport.HorizontalScroll.Visible || form.HorizontalScroll.Visible)
                         throw new Exception("Dashboard needs horizontal scrolling at " + factor + "x: stack=" + stack.Bounds + ", viewport=" + viewport.ClientSize);
                     var statusRows = status.Controls.OfType<Label>().Where(label => label != summary).OrderBy(label => label.Top).ToArray();
@@ -602,14 +604,18 @@ namespace Offhand.Companion
                 throw new Exception("The tutorial fixture must start with the focused Help button scrolled out of view.");
             var content=new System.Text.StringBuilder();
             form.StartDashboardTutorial();
-            for(int step=0;step<4;step++) {
+            const int steps = 13;
+            for(int step=0;step<steps;step++) {
                 var overlay=One<Panel>(form,panel=>panel.AccessibleName=="Companion tutorial");
                 var card=One<Panel>(overlay,panel=>panel.AccessibleName=="Tutorial explanation");
+                bool advanced = One<Button>(form,button=>button.AccessibleName=="Advanced tab").AccessibleDescription.StartsWith("Selected.");
+                if(advanced != (step >= 8 && step <= 11) || One<DisplayPreview>(form,preview=>true).Visible != (step == 11))
+                    throw new Exception("Tutorial did not reveal the expected dashboard section at step "+(step+1));
                 var highlight=(Rectangle)overlay.GetType().GetField("Highlight",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(overlay);
                 var snapshot=(Bitmap)overlay.GetType().GetField("Snapshot",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(overlay);
                 if(snapshot.GetPixel(0,0).ToArgb()!=form.BackColor.ToArgb())
                     throw new Exception("Tutorial snapshot included non-client window borders/title bar.");
-                if(highlight.IsEmpty||!overlay.ClientRectangle.Contains(highlight))
+                if(highlight.IsEmpty||!overlay.ClientRectangle.Contains(highlight)||highlight.IntersectsWith(card.Bounds))
                     throw new Exception("Tutorial target was not brought into view at step " + step + " at " + factor
                         + "x. Highlight=" + highlight + ", viewport=" + viewport.ClientSize
                         + ", scroll=" + viewport.AutoScrollPosition);
@@ -627,16 +633,20 @@ namespace Offhand.Companion
                 if(settings.Count!=before.Count || before.Any(pair=>!settings.ContainsKey(pair.Key)||settings[pair.Key]!=pair.Value))
                     throw new Exception("Tutorial navigation changed saved settings.");
                 var back=One<Button>(card,button=>button.Text=="Back");
-                var next=One<Button>(card,button=>button.Text==(step==3?"Finish":"Next"));
+                var next=One<Button>(card,button=>button.Text==(step==steps-1?"Finish":"Next"));
                 if(next.AccessibleName!=next.Text) throw new Exception("Tutorial final action must expose its visible Finish label.");
                 var skip=One<Button>(card,button=>button.Text=="Skip tour");
                 if(back.Enabled!=(step>0)||skip.Right>=back.Left||back.Right>=next.Left)
                     throw new Exception("Tutorial navigation buttons overlap or lose Back state.");
-                if(step<3) form.MoveDashboardTutorial(1);
+                if(step<steps-1) form.MoveDashboardTutorial(1);
             }
-            foreach(string text in new[]{"Span WoW Now","/reload","Windows Display Settings","Mainhand","/offhand guide","calibration"})
+            foreach(string text in new[]{"Language","WoW client","Span WoW Now","/reload","Windows Display Settings","Mainhand",
+                "/offhand guide","calibration","Test WoW Span","Restore Window","Workspace layout","Workspace profiles",
+                "Auto-span WoW on launch","Display Diagnostics","replay the tour"})
                 if(!content.ToString().Contains(text)) throw new Exception("Tutorial omitted a required action: "+text);
             form.MoveDashboardTutorial(-1);
+            if(!One<DisplayPreview>(form,preview=>true).Visible)
+                throw new Exception("Back from Help must reopen Display Diagnostics.");
             form.EndDashboardTutorial(false);
             var changedSettings=before.Keys.Union(settings.Keys).Where(key=>
                 !before.ContainsKey(key)||!settings.ContainsKey(key)||before[key]!=settings[key]).ToArray();
@@ -662,7 +672,7 @@ namespace Offhand.Companion
             if(!One<Button>(form,button=>button.AccessibleName=="Advanced tab").AccessibleDescription.StartsWith("Selected."))
                 throw new Exception("Replayed tutorial failed to restore the previous Advanced page.");
             form.StartDashboardTutorial();
-            for(int step=0;step<4;step++)form.MoveDashboardTutorial(1);
+            for(int step=0;step<steps;step++)form.MoveDashboardTutorial(1);
             if(Descendants(form).OfType<Panel>().Any(panel=>panel.AccessibleName=="Companion tutorial"))
                 throw new Exception("Finish did not close the tutorial.");
             form.Hide();
@@ -783,6 +793,12 @@ namespace Offhand.Companion
                         throw new Exception("Help body text must use the regular guide style.");
                     if (!troubleshooting)
                     {
+                        foreach (string sectionText in new[] { "Keep span", "Undo", "Span displays", "Workspace layout",
+                            "physical pixels", "Copy Display Diagnostics", "matching earlier Restore Window", "macOS and Linux",
+                            "Offhand Discord", "title-bar X hides", "Exit Companion from the tray menu to stop monitoring",
+                            "Measure a manually positioned window", "Auto-span can stay off", "/offhand wizard", "/offhand diag",
+                            "Display Diagnostics", "Improved display alignment", "If a Forever span shrinks" })
+                            if (!guide.Text.Contains(sectionText)) throw new Exception("Missing setup help: " + sectionText);
                         string[] orderedSections = { "First-time setup:", "click Reload UI", "click Confirm and use this layout", "Adjust alignment and scale", "Calibration: finish", "After calibration:", "Optional: custom", "Recovery: choose", "Updates and support" };
                         int previous = -1;
                         foreach (string expected in orderedSections)
@@ -806,10 +822,12 @@ namespace Offhand.Companion
                 var guide=One<RichTextBox>(dialog, control=>true);
                 var close=One<Button>(dialog, button=>button.Text=="Got it");
                 var heading=One<Label>(dialog, label=>true);
-                if (!heading.Text.Contains(CompanionForm.BaseVersion))
-                    throw new Exception("Update notes must show the Companion product version.");
-                string[] sections = { "Save squads in launch order", "Choose and arrange your WoW clients", "Activate windows by hovering",
-                    "Keep or restore window positions", "Companion updates" };
+                if (!heading.Text.Contains(CompanionForm.BaseVersion) || !guide.Text.Contains("/offhand guide"))
+                    throw new Exception("Update notes must explain how to start spanning.");
+                string[] sections = { "WoW Forever", "New features", "Memory warnings", "Language", "Bug fixes",
+                    "Automatic layout for five clients", "Taskbars on side monitors", "Save squads in launch order",
+                    "Choose and arrange your WoW clients", "Activate windows by hovering", "Keep or restore window positions", "Companion updates" };
+                if (guide.Text.Contains("Conquest of Azeroth")) throw new Exception("Release guide must keep the platform test-build notice separate from client support documentation.");
                 int previousHeading = -1;
                 foreach (string section in sections) {
                     int index = guide.Text.IndexOf(section, StringComparison.Ordinal);
@@ -821,8 +839,8 @@ namespace Offhand.Companion
                 if (!guide.ReadOnly || !guide.TabStop || dialog.ActiveControl != guide || !guide.WordWrap ||
                     guide.ScrollBars != RichTextBoxScrollBars.Vertical || string.IsNullOrEmpty(guide.AccessibleName))
                     throw new Exception("Update notes must allow keyboard reading and vertical scrolling on opening.");
-                foreach (string action in new[] { "Apply layout", "Remove Title Bars", "Hover to activate windows",
-                    "Keep layout after Exit Companion", "Restore windows", "Check for Updates" })
+                foreach (string action in new[] { "Don't ask again", "pauses auto-span", "11 languages", "Exit and reopen", "Forever recovery", "backup",
+                    "Apply layout", "Remove Title Bars", "Hover to activate windows", "Keep layout after Exit Companion", "Restore windows", "Check for Updates" })
                     if (!guide.Text.Contains(action)) throw new Exception("Update notes missing the player action: " + action);
                 if (BoundsInside(guide,dialog).Top<=heading.Bottom || BoundsInside(guide,dialog).Bottom>=BoundsInside(close,dialog).Top
                     || dialog.AcceptButton!=close || dialog.CancelButton!=close)
@@ -1508,6 +1526,19 @@ namespace Offhand.Companion
             if (!launches[1].SameWindow(owner()) || !spanAction.Enabled ||
                 SquadTiles(form).Where(t => t.IsOffhand).Any(t => !t.Label.Contains("Client 2")))
                 throw new Exception("Offhand must follow the second launch even if Setup has selected the first.");
+            var spanStatus = (Label)type.GetField("plannerSpanStatus", flags).GetValue(form);
+            var checking = (string)type.GetProperty("CheckingSpan", System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Static).GetValue(null, null);
+            form.SetLayoutNotice(launches[1].Pid, checking);
+            if (spanStatus.Text != checking)
+                throw new Exception("Multibox must wait for WoW to keep the span before suggesting a reload.");
+            form.SetLayoutNotice(launches[0].Pid, CompanionForm.ReloadLayoutInstruction);
+            if (spanStatus.Text == CompanionForm.ReloadLayoutInstruction)
+                throw new Exception("A side client must not confirm the main span.");
+            form.SetLayoutNotice(launches[1].Pid, CompanionForm.ReloadLayoutInstruction);
+            if (spanStatus.Text != CompanionForm.ReloadLayoutInstruction)
+                throw new Exception("Multibox lost the confirmed span notice.");
+            form.SetLayoutNotice(0, "");
             span.Checked = false;
             if (!SquadPositions(form).SequenceEqual(expected))
                 throw new Exception("A late second client changed the five-slot plan.");

@@ -8,20 +8,27 @@ if (!(Test-Path -LiteralPath $compiler)) {
 if (!(Test-Path -LiteralPath $compiler)) { throw 'Microsoft .NET Framework C# compiler was not found.' }
 
 $sources = & "$PSScriptRoot/Get-ProductionSources.ps1"
+$OutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 $manifest = Join-Path $PSScriptRoot 'Source/app.manifest'
 $icon = Join-Path $PSScriptRoot '../Media/offhand-logo.ico'
 $logo = Join-Path $PSScriptRoot '../Media/offhand-logo-small.png'
 if (!(Test-Path -LiteralPath $icon)) { $icon = Join-Path $PSScriptRoot 'Media/offhand-logo.ico' }
 if (!(Test-Path -LiteralPath $logo)) { $logo = Join-Path $PSScriptRoot 'Media/offhand-logo-small.png' }
-$options = @('/nologo', '/target:winexe', '/optimize+', '/platform:anycpu',
+$options = @('/nologo', '/target:winexe', '@Locales\resources.rsp', '/optimize+', '/platform:anycpu',
     "/out:$OutputPath", "/win32icon:$icon", "/win32manifest:$manifest",
     "/resource:$logo,Offhand.Companion.Resources.offhand-logo.png",
     '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll',
     '/r:System.Web.Extensions.dll', '/r:System.Windows.Forms.dll')
 
 Write-Host "Compiling $($sources.Count) Companion source files to $OutputPath"
-$log = & $compiler @options @sources
-$code = $LASTEXITCODE
+# The locale response file lists resource paths relative to Companion.
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    $log = & $compiler @options @sources
+    $code = $LASTEXITCODE
+} finally {
+    Pop-Location
+}
 $log | ForEach-Object { Write-Host $_ }
 if ($code -ne 0) {
     if ($env:GITHUB_ACTIONS -eq 'true') {

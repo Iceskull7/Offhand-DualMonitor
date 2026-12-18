@@ -250,7 +250,7 @@ namespace Offhand.Companion {
             Check(CompanionVersion.Product == product && CompanionForm.BaseVersion == product
                 && CompanionForm.FullVersion == product);
             Check(file.FileVersion == product + ".0" && assembly.GetName().Version.ToString() == file.FileVersion);
-            Check(CompanionVersion.AddonCompatibility == "2.1.9-beta.7");
+            Check(CompanionVersion.AddonCompatibility == "2.1.9-beta.9");
         }
 
         private static void CheckWrathExecutableIdentity()
@@ -517,10 +517,10 @@ namespace Offhand.Companion {
                 string futureAddon = Path.Combine(futureWow, "Interface", "AddOns", "Offhand");
                 Directory.CreateDirectory(futureAddon);
                 File.WriteAllText(Path.Combine(futureAddon, "Offhand_Forever.toc"),
-                    "## Interface: 16000\n## X-Offhand-Release: beta.20\n## X-Offhand-Companion-Protocol: 1\n## X-Offhand-Companion-Min-Version: 2.1.9-beta.7\n");
+                    "## Interface: 16000\n## X-Offhand-Release: beta.20\n## X-Offhand-Companion-Protocol: 1\n## X-Offhand-Companion-Min-Version: 2.1.9-beta.9\n");
                 Check(AddonInstallation.Inspect(futureWow).Installed);
                 File.WriteAllText(Path.Combine(futureAddon, "Offhand_Forever.toc"),
-                    "## Interface: 16000\n## X-Offhand-Companion-Protocol: 1\n## X-Offhand-Companion-Min-Version: 2.1.9-beta.8\n");
+                    "## Interface: 16000\n## X-Offhand-Companion-Protocol: 1\n## X-Offhand-Companion-Min-Version: 2.1.9-beta.10\n");
                 Check(!AddonInstallation.Inspect(futureWow).Installed);
 
                 string legacyWow = Path.Combine(root, "legacy-compatible");
@@ -592,7 +592,7 @@ namespace Offhand.Companion {
                 Check(CompanionTopologyBridge.TryWrite(wow, plan, displays, out topologyMessage, out writtenTopology));
                 Check(SpanRollback.SameBytes(writtenTopology, File.ReadAllBytes(Path.Combine(core, "CompanionTopology.lua"))));
                 string topology = File.ReadAllText(Path.Combine(core, "CompanionTopology.lua"));
-                Check(topology.Contains("mode = \"DUAL_DISPLAY\"") && topology.Contains("companionVersion = \"2.1.9-beta.7\"") && topology.Contains("width = 3440") &&
+                Check(topology.Contains("mode = \"DUAL_DISPLAY\"") && topology.Contains("companionVersion = \"2.1.9-beta.9\"") && topology.Contains("width = 3440") &&
                     topology.Contains("height = 1080") && topology.Contains("y = 0"));
                 Check(CompanionTopologyBridge.IsCurrent(wow, plan, displays));
                 var oppositeSplit = MonitorSelection.CreatePlan(@"MONITOR\MAIN\A", null, null,
