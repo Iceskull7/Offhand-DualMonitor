@@ -856,8 +856,8 @@ namespace Offhand.Companion
         }
 
         // The layout engine visits the main tile, then each stack from top
-        // to bottom. Keep launch numbers stable when placing 1/4 and 3/5.
-        private static readonly int[] AutomaticFiveOrder = { 1, 0, 3, 2, 4 };
+        // to bottom. Keep launch numbers stable when placing 3/4 and 1/5.
+        private static readonly int[] AutomaticFiveOrder = { 3, 0, 1, 2, 4 };
 
         private int DefaultPlacementOrder(int index)
         {
