@@ -25,6 +25,9 @@ local foreverEditModeFrameNames = {
     TotemFrame = true, MultiCastActionBarFrame = true, PersonalResourceDisplayFrame = true,
     DurabilityFrame = true, DamageMeter = true,
     UIErrorsFrame = true, RaidWarningFrame = true,
+    -- Follows RaidWarningFrame while the preset is being projected. Generic
+    -- popup rescue would detach it during the portrait geometry transition.
+    PrivateRaidBossEmoteFrameAnchor = true,
     EssentialCooldownViewer = true, UtilityCooldownViewer = true,
     BuffIconCooldownViewer = true, BottomManagedFrameContainer = true,
 }
@@ -243,6 +246,7 @@ function Compatibility.IsExternallyOwnedEditModeSystem(entry)
         return Compatibility.HasCustomChatAddon()
     elseif system == systems.CooldownViewer then
         return HasRole("hud.cooldownViewer")
+            or (entry.isInDefaultPosition == true and HasRole("hud.defaultCooldownViewer"))
     elseif system == systems.ObjectiveTracker then
         return HasRole("hud.objectiveTracker")
     elseif system == systems.UnitFrame then

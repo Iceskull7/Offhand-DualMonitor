@@ -34,6 +34,7 @@ local settingsWindows = {
     OffhandDisplayCheckFrame = true,
     OffhandAddonToolsDialog = true,
     OffhandWhatsNewFrame = true,
+    OffhandScaleRecoveryFrame = true,
 }
 
 local function UsesSettingsBorder(frame)
@@ -500,6 +501,46 @@ function Controls.EnsureScrollVisible(scroll, top, height)
     return Controls.SetScrollOffset(scroll, offset)
 end
 
+function Controls.GetHUDScale()
+    local viewport = Offhand.Viewport
+    if viewport and viewport.GetHUDScale then return viewport:GetHUDScale() end
+    return (Offhand.db and Offhand.db.hudScale) or 0.70
+end
+
+function Controls.SetHUDScale(value)
+    Offhand.db.hudScale = value or 0.70
+    if Offhand.isForever then
+        Offhand.db.hudScaleExplicit = value ~= nil
+        Offhand.db.reviewBeta54Scale = false
+    end
+end
+
+function Controls.SelectHUDScale(slider, value)
+    if not Controls.IsSliderEnabled(slider) then return end
+    -- A preset can match the native thumb position. WoW need not emit
+    -- OnValueChanged in that case, but the player's choice must persist.
+    local current = slider:GetValue()
+    if Offhand.isForever and current and math.abs(current - value) < .00001 and not Offhand.db.hudScaleExplicit then
+        Controls.SetHUDScale(value)
+        Offhand:ApplyFullLayout()
+        return
+    end
+    slider._isDirect = true
+    slider:SetValue(value)
+    slider._isDirect = nil
+end
+
+function Controls.BindNativeHUDScaleReset(button, refresh)
+    button:SetScript("OnClick", function()
+        Controls.SetHUDScale(nil)
+        Offhand:ApplyFullLayout()
+        refresh()
+    end)
+    if Offhand.SetTooltip then
+        Offhand:SetTooltip(button, Offhand.L["WIZARD_BTN_SCALE_RESET_TIP_TITLE"], Offhand.L["HUD_SCALE_NATIVE_HELP"])
+    end
+end
+
 function Controls.CreateNativeSlider(parent, text, minVal, maxVal, step, getVal, setVal, formatStr, tooltipTitle, tooltipText, fineInput)
     local L = Offhand.L or setmetatable({}, { __index = function(_, key) return key end })
     local function BackdropTemplate()
@@ -637,21 +678,34 @@ function Controls.CreateNativeSlider(parent, text, minVal, maxVal, step, getVal,
         if editBox.ClearFocus then editBox:ClearFocus() end
     end
 
+    -- The displayed percentage is rounded. Passive blur or Escape must not
+    -- convert native sizing to that fixed percentage. Enter remains explicit.
+    local hudEdit = setVal == Controls.SetHUDScale
+    local originalText
     editBox:SetScript("OnEnterPressed", function(self)
+        originalText = nil
         CommitEditBox()
     end)
 
     editBox:SetScript("OnEscapePressed", function(self)
+        originalText = nil
         self:SetText(FormatValue(slider:GetValue() or getVal()))
         if self.ClearFocus then self:ClearFocus() end
     end)
 
     editBox:SetScript("OnEditFocusLost", function(self)
-        CommitEditBox()
+        local changed = originalText and self:GetText() ~= originalText
+        originalText = nil
+        if not hudEdit or changed then
+            CommitEditBox()
+        else
+            self:SetText(FormatValue(getVal()))
+        end
         Controls.SetInputFocused(self, false)
     end)
 
     editBox:SetScript("OnEditFocusGained", function(self)
+        originalText = self:GetText()
         if self.HighlightText then self:HighlightText() end
         Controls.SetInputFocused(self, true)
     end)

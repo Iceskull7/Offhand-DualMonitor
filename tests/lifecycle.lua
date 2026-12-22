@@ -215,6 +215,25 @@ end
 -- Keyboard setup confirmations must sit above the fullscreen wizard, inside
 -- Mainhand, without changing any native popup's strata or point handlers.
 InputUtil.IsGamepadUIEnabled = function() return false end
+do
+    local ticket = {inactive = true, restoreLayoutID = 6, restoreLayoutName = "Inactive Suite"}
+    local key, text = "FOREVER_INACTIVE_LAYOUT_TEXT", "The addon for '%s' is disabled. Use Modern?"
+    local before, applied = addon.L[key], false
+    local hideNotice = StaticPopup_Hide
+    StaticPopup_Hide = function(id) assert(id ~= "OFFHAND_FOREVER_SINGLE_SCREEN_LAYOUT") end
+    addon.L[key] = text
+    addon.HUD.ApplyForeverRecoveryChoice = function(_, choice, data)
+        assert(choice == "fallback" and data.session == ticket and safePrompt.shown)
+        applied = true
+    end
+    addon:ShowForeverLayoutRecoveryPrompt("fallback", ticket.restoreLayoutName, "Modern", {isSpanned=false}, ticket)
+    assert(safePrompt.text.text == string.format(text, ticket.restoreLayoutName) and not safePrompt.alternate.shown,
+        "a disabled addon does not imply a missing monitor or require a Companion reload")
+    safePrompt.accept.scripts.OnClick()
+    assert(applied)
+    StaticPopup_Hide = hideNotice
+    addon.HUD.ApplyForeverRecoveryChoice, addon.L[key] = nil, before
+end
 addon.Viewport = { GetMetrics = function() return {
     isSpanned = true, gameWidth = 1950, gameLeft = 1097, gameRight = 3047,
     gameBottom = 4, gameTop = 1101,
@@ -222,10 +241,84 @@ addon.Viewport = { GetMetrics = function() return {
 assert(loadfile("UI/Controls.lua"))("Offhand", addon)
 addon.UIControls.FitDialog = function() return 0.8 end
 do
+    local oldForever, oldMainhand, oldPrint = addon.isForever, addon.Mainhand, addon.Print
+    local name, saved, reload = "Offhand Main - Example", 0, 0
+    addon.isForever = true
+    addon:InitializePopups()
+    addon.Print = function() end
+    addon.Mainhand = {
+        CanRefreshRestoredLayout = function(_, expected) return expected == name end,
+        CreateOrUpdateEditModeLayout = function()
+            assert(safePrompt.shown, "the refresh must use the live player's button")
+            saved = saved + 1
+            return true, name, 2, "active"
+        end,
+        PromptReload = function() reload = reload + 1 end,
+    }
+    local function offer()
+        return addon:ShowPopup("OFFHAND_MAINHAND_LAYOUT_ATTENTION", nil, nil, name)
+    end
+    local prompt = offer()
+    assert(prompt == safePrompt and prompt.accept.text == addon.L.MAINHAND_LAYOUT_REFRESH
+        and prompt.text.text == addon.L.MAINHAND_LAYOUT_REFRESH_BODY and saved == 0)
+    name = "Another"
+    prompt.accept.scripts.OnClick()
+    assert(saved == 0, "an intervening layout selection must invalidate the refresh")
+    offer().cancel.scripts.OnClick()
+    assert(saved == 0 and reload == 0, "declining refresh must leave the restored HUD unchanged")
+    offer().accept.scripts.OnClick()
+    assert(saved == 1 and reload == 1 and not prompt.shown, "explicit refresh should offer a reload")
+    addon._mainhandLayoutAttentionDismissed = nil
+    local approval = {id=6, name=name, session={restoreLayoutID=6}}
+    addon.Mainhand.CreateOrUpdateEditModeLayout = function(_, options)
+        assert(options.refreshModern == approval and not addon._mainhandLayoutAttentionDismissed,
+            "restore marked its own approval stale before saving the inactive row")
+        return true, name, 2, "active"
+    end
+    addon:RefreshRestoredHUDLayout(name, approval)
+    assert(addon._mainhandLayoutAttentionDismissed and reload == 2)
+    addon._mainhandLayoutAttentionDismissed = nil
+    addon.isForever, addon.Mainhand, addon.Print = oldForever, oldMainhand, oldPrint
+    addon:InitializePopups()
+end
+do
     local originalForever = addon.isForever
     local oldSpecial = UISpecialFrames
     UISpecialFrames = {"OtherPanel"}
     addon.isForever = true
+    do
+        local restored, kept = 0, 0
+        local previousScale, hideNotice = UIParent.GetEffectiveScale, StaticPopup_Hide
+        StaticPopup_Hide = function(id) assert(id ~= "OFFHAND_FOREVER_RESTORE_LAYOUT") end
+        UIParent.GetEffectiveScale = function() return .64 end
+        addon.HUD.ApplyForeverRecoveryChoice = function(_, kind)
+            assert(kind == "restore" and safePrompt.shown, "restore must keep its hardware click until selection")
+            restored = restored + 1
+        end
+        addon.HUD.CancelForeverRecoveryChoice = function(_, kind)
+            assert(kind == "restore")
+            kept = kept + 1
+        end
+        local function restore()
+            addon:ShowForeverLayoutRecoveryPrompt("restore", "Saved", "Modern")
+            assert(safePrompt.shown and safePrompt.popupKey == "OFFHAND_FOREVER_RESTORE_LAYOUT"
+                and staticShows == 0 and UISpecialFrames[2] == safePrompt.name and #UISpecialFrames == 2)
+        end
+        restore()
+        safePrompt:Hide() -- Escape through UISpecialFrames
+        assert(kept == 1 and #UISpecialFrames == 1)
+        restore()
+        addon:HideForeverLayoutRecoveryPrompt("restore")
+        assert(kept == 1 and #UISpecialFrames == 1, "temporarily hiding restore must preserve the saved choice")
+        restore()
+        safePrompt.cancel.scripts.OnClick()
+        restore()
+        safePrompt.accept.scripts.OnClick()
+        assert(kept == 2 and restored == 1 and #UISpecialFrames == 1,
+            "restore and cancel clicks must each run their own callback once")
+        UIParent.GetEffectiveScale, StaticPopup_Hide = previousScale, hideNotice
+        addon.HUD.ApplyForeverRecoveryChoice, addon.HUD.CancelForeverRecoveryChoice = nil, nil
+    end
     local key, applied, cancelled = "OFFHAND_DISPLAY_SWITCH", 0, 0
     local request = {}
     StaticPopupDialogs[key] = {
@@ -329,6 +422,17 @@ do
     StaticPopupDialogs[key] = definition
     addon:ShowPopup(key,nil,nil,42).accept.scripts.OnClick()
     assert(accepts == 1 and hides == 1 and not prompt.shown)
+    -- Daylight's setup reload also needs a visible click target.
+    local providerKey = "OFFHAND_DAYLIGHTUI_HUD_RELOAD"
+    definition.offhandSetupPopup = true
+    StaticPopupDialogs[providerKey] = definition
+    hides = 0
+    local providerCard = addon:ShowPopup(providerKey, nil, nil, 42)
+    assert(providerCard == prompt and staticShows == 0)
+    providerCard.accept.scripts.OnClick()
+    assert(accepts == 2 and hides == 1 and not providerCard.shown)
+    StaticPopupDialogs[providerKey] = nil
+    definition.offhandSetupPopup = nil
     definition.OnAccept = function()
         addon:ShowPopup(key,nil,nil,99)
     end
@@ -681,6 +785,29 @@ C_Timer.NewTimer = function(delay, fn)
     displayTimers[#displayTimers + 1] = timer
     return timer
 end
+-- A root or provider scale write can start a new display event synchronously,
+-- after the old debounce has fired. Exercise the real layout entry point.
+do
+    local vp, bridges, recovery = addon.Viewport, addon.Bridges, addon.Recovery
+    local restore = addon.Canvas.RestorePersistentFrames
+    local before, staleWork = calls, 0
+    local function supersede() initOnEvent(nil, "UI_SCALE_CHANGED") end
+    local function stale() staleWork = staleWork + 1 end
+    addon.Recovery = {RepairSettingsPanelSize = stale}
+    addon.Canvas.RestorePersistentFrames = stale
+    addon.Viewport = {ApplyGlobalScale = supersede, GetMetrics = vp.GetMetrics}
+    addon.Bridges = {RefreshScale = stale}
+    initOnEvent(nil, "DISPLAY_SIZE_CHANGED")
+    displayTimers[#displayTimers].fn()
+    assert(calls == before and staleWork == 0 and addon._displayGeometryTransitionActive,
+        "superseded root scale pass reached provider, viewport or panel restoration")
+    addon.Viewport, addon.Bridges = vp, {RefreshScale = supersede}
+    displayTimers[#displayTimers].fn()
+    assert(calls == before and staleWork == 0 and addon._displayGeometryTransitionActive,
+        "superseded provider pass reached viewport or panel restoration")
+    addon.Bridges, addon.Recovery = bridges, recovery
+    addon.Canvas.RestorePersistentFrames = restore
+end
 local displayApplies, displayRestores = 0, 0
 local displayGuideRefreshes, previousDisplayGuide = 0, addon.Onboarding
 addon.Onboarding = {RefreshDisplayState = function()
@@ -736,11 +863,22 @@ assert(displayGuideRefreshes == 1, "stale queued geometry must not refresh guide
 assert(dismissals==2 and offers==0)
 queuedDisplayWork[2]()
 assert(offers==1)
+do
+    local wasForever = addon.isForever
+    addon.isForever = true
+    addon.EditModeLibrary.HasLinks = function() return false end
+    initOnEvent(nil, "DISPLAY_SIZE_CHANGED")
+    displayTimers[#displayTimers].fn()
+    assert(offers == 1, "unlinked recovery ran during resize")
+    queuedDisplayWork[3]()
+    assert(offers == 2, "unlinked Forever recovery must run after geometry commits")
+    addon.isForever = wasForever
+end
 addon.EditModeLibrary,addon.HUD = oldLibrary,oldHUD
-assert(displayApplies == appliesBeforeQueue + 1 and displayRestores == restoresBeforeQueue + 1
+assert(displayApplies == appliesBeforeQueue + 2 and displayRestores == restoresBeforeQueue + 2
         and not addon._displayGeometryTransitionActive,
     "only the latest combat-queued display reset may restore the settled layout")
-assert(displayGuideRefreshes == 2, "only the latest queued transition may refresh guide readiness")
+assert(displayGuideRefreshes == 3, "only settled transitions may refresh guide readiness")
 addon.RunOrQueueCombat = originalRunOrQueueCombat
 addon.Onboarding = previousDisplayGuide
 
@@ -939,7 +1077,14 @@ assert(not capturedOpenPanels.ItemTextFrame and not capturedProfileOpenPanels.It
     "logout must keep an open book's position without persisting its reading session")
 ItemTextFrame = nil
 TestWorkspaceFrame.IsVisible = function() return false end
+local zoneExit
+addon.Canvas.ResetForeverMapZone = function(_, inWorld, event)
+    assert(not inWorld)
+    zoneExit = event
+end
 initOnEvent(nil, "PLAYER_LEAVING_WORLD")
+assert(zoneExit == "PLAYER_LEAVING_WORLD", "distinguish a loading screen from a combat reset")
+addon.Canvas.ResetForeverMapZone = nil
 assert(capturedOpenPanels.TestWorkspaceFrame == true,
     "a later teardown event must not overwrite the captured visibility snapshot")
 
@@ -1059,7 +1204,11 @@ do
     addon.RefreshMainhandLayoutAttention = function() end
     addon.ApplyFullLayout = function() end
     addon.RawMouse = nil
-    addon.Canvas = {}
+    local zoneEntry
+    addon.Canvas = {ResetForeverMapZone = function(_, inWorld, event)
+        assert(inWorld)
+        zoneEntry = event
+    end}
     addon.Viewport.GetMetrics = function() return {isSpanned = false} end
     addon.Onboarding = {Open = function() opened = opened + 1 end}
     addon.IsWelcomeDismissed = function() return true end
@@ -1075,6 +1224,8 @@ do
     local function Enter(first, initialLogin, reload)
         if first then addon._hasEnteredWorld = nil end
         initOnEvent(nil, "PLAYER_ENTERING_WORLD", initialLogin, reload)
+        assert(zoneEntry == "PLAYER_ENTERING_WORLD", "pass the zone transition to the persistent map")
+        zoneEntry = nil
         local count = 0
         while #queue > 0 do
             count = count + 1
@@ -1115,6 +1266,57 @@ do
     addon.db.restoreWorkspaceOnReload = false
     Enter(true, true, false)
     assert(not addon.Canvas.workspaceRestorePending, "disabled restoration must not arm a login request")
+end
+-- Exercise Init's actual timer ordering. On 71542 the map can be shown
+-- throughout the port, but only visible on the workspace after restoration.
+do
+    local now, timers, order = 0, {}, 0
+    C_Timer.After = function(delay, fn)
+        order = order + 1
+        timers[#timers+1] = {time=now+delay, order=order, fn=fn}
+    end
+    local function drain()
+        while #timers>0 do
+            assert(order<40, "map transfer did not settle")
+            table.sort(timers,function(a,b)
+                return a.time<b.time or (a.time==b.time and a.order<b.order)
+            end)
+            local timer=table.remove(timers,1)
+            now=timer.time
+            timer.fn()
+        end
+    end
+    local player, displayed, kind = 1453, 1453, "none"
+    local workspace, visible, requests = true, true, 0
+    addon.Viewport.GetMetrics=function() return {isSpanned=true} end
+    addon.db.persistentWorkspacePanels=true
+    addon.ApplyFullLayout=function() workspace=true end
+    addon.Canvas.RestorePersistentFrames=function() visible=true end
+    IsInInstance=function() return kind~="none",kind end
+    WorldMapFrame={
+        IsShown=function() return true end, IsVisible=function() return visible end,
+        IsMaximized=function() return false end, IsForbidden=function() return false end,
+        GetMapID=function() return displayed end,
+    }
+    C_Map={GetBestMapForUnit=function() return player end, OpenWorldMap=function(id)
+        assert(visible and workspace and not combat and id==player)
+        requests,displayed=requests+1,id
+    end}
+    assert(loadfile("Core/CanvasMapPresentation.lua"))("Offhand",addon)
+    addon.CanvasMapPresentation.InstallBehavior(addon.Canvas,{IsFrameOnWorkspace=function() return workspace end})
+    initOnEvent(nil,"PLAYER_ENTERING_WORLD",false,true)
+    drain()
+    assert(requests==0,"never infer a crossing from a reload")
+    initOnEvent(nil,"PLAYER_LEAVING_WORLD")
+    player,kind,workspace,visible=1460,"pvp",false,false
+    initOnEvent(nil,"PLAYER_ENTERING_WORLD",false,false)
+    drain()
+    assert(displayed==1460 and requests==1,"refresh WSG after Init restores the workspace")
+    player,kind,workspace,visible=1453,"none",false,false
+    initOnEvent(nil,"PLAYER_ENTERING_WORLD",false,false)
+    initOnEvent(nil,"ZONE_CHANGED_NEW_AREA")
+    drain()
+    assert(displayed==1453 and requests==2,"return once even with an unpaired entry and overlapping zone event")
 end
 print("PASS: lifecycle, entry notice resumption, disabled isolation and completed-setup preservation")
 

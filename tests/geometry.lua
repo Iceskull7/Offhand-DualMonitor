@@ -1012,6 +1012,53 @@ addon.Viewport:ApplyGlobalScale()
 near(worldTextV2Scale, 1)
 assert(addon.db.originalWorldTextScaleCVar == nil,
     "versioned world-text CVar ownership was not released")
+-- Forever 71542. A 50% preference on two 2560x1440 displays must be
+-- applied once to the original setting, independently of the HUD slider.
+do
+    local before = cvarWrites.WorldTextScale_v2 or 0
+    worldTextV2Scale = 1.2
+    addon.Viewport.GetMetrics = function() return equalHeightMetrics end
+    addon.db.enabled, addon.db.worldTextScale = true, 0.5
+    for _, hud in ipairs({0.70, 0.64, 0.70}) do
+        addon.db.hudScale = hud
+        addon.Viewport:ApplyGlobalScale()
+        near(uiScale, hud)
+        near(worldTextV2Scale, 0.6)
+        local diag = addon.Viewport:GetWorldTextDiagnostics(equalHeightMetrics)
+        near(diag.originalWorldTextScale, 1.2)
+        near(diag.worldTextCompensationRatio, 0.5)
+    end
+    assert(cvarWrites.WorldTextScale_v2 == before + 1, "HUD changes rewrote world text")
+    addon.db.worldTextCompensation = false
+    addon.Viewport:ApplyGlobalScale()
+    near(worldTextV2Scale, 1.2)
+    addon.db.worldTextCompensation = true
+    addon.Viewport:ApplyGlobalScale()
+    near(worldTextV2Scale, 0.6)
+    for _, setting in ipairs({0.10, 0.25, 0.26, 0.40, 0.50, 1, 1.50, 2}) do
+        local expected = math.max(0.25, math.min(1.50, setting))
+        addon.db.worldTextScale = setting
+        addon.Viewport:ApplyGlobalScale()
+        near(worldTextV2Scale, 1.2 * expected)
+        near(uiScale, 0.70)
+        local diag = addon.Viewport:GetWorldTextDiagnostics(equalHeightMetrics)
+        assert(diag.worldTextFineTune == expected and diag.worldTextCompensationRatio == expected)
+        assert(addon.Viewport:GetPerformanceDiagnostics(equalHeightMetrics).worldTextFineTune == expected)
+        assert(addon.db.worldTextScale == setting, "reading the multiplier changed the saved preference")
+    end
+    addon.db.worldTextScale = 0.25
+    addon.Viewport.GetMetrics = function() return universalMetrics[2] end
+    addon.Viewport:ApplyGlobalScale()
+    near(uiScale, 0.70 * 1440 / 2560)
+    assert(math.abs(worldTextV2Scale - 1.2 * 0.25 * 0.70 * 1440 / 2560) < 0.00001,
+        "portrait world text must apply the fine tuning once after the height correction")
+    addon.Viewport.GetMetrics = function() return {isSpanned = false} end
+    addon.Viewport:ApplyGlobalScale()
+    near(worldTextV2Scale, 1.2)
+    assert(addon.db.originalWorldTextScale == nil and addon.db.originalWorldTextScaleCVar == nil)
+    addon.db.enabled, addon.db.worldTextScale = false, 1
+    addon.Viewport.GetMetrics = function() return foreverFallbackMetrics end
+end
 worldTextV2Available = false
 
 -- A hybrid client can retain GetCVar while exposing WorldTextScale only through
@@ -1069,4 +1116,57 @@ assert(recorded.viewportMatches and addon.db.lastGeometryCheck == recorded,
 WorldFrame = originalWorld
 addon.Viewport.GetMetrics = nativeGetMetrics
 print('PASS: read-only support geometry and retained explicit validation recording')
+
+-- Exercise actual Companion geometry and the native Forever scale together.
+-- Work area restores retain the loaded bridge, with a smaller client canvas.
+addon.isForever, addon.isRetail, addon.ManualCanvas = true, false, nil
+addon.db = {enabled=true, hudScale=0.70, hudScaleExplicit=false}
+worldTextV2Available, worldTextV2Scale = true, 1
+local searches = 0
+C_NamePlate.GetNamePlates = function() searches = searches + 1; return {} end
+C_Timer.After = function(_, fn) fn() end
+for _, size in ipairs({
+    -- Mainhand w/h, workspace w/h, restored client w/h, side, scale
+    {2560,1440,2560,1440,2530,1353,"RIGHT",0.64},
+    {2560,1440,2560,1440,2560,1369,"LEFT",0.64},
+    {1920,1080,1920,1080,1890,993,"RIGHT",0.80},
+    {3840,2160,2560,1440,3810,2073,"LEFT",1},
+    {2560,1440,1440,2560,2530,1353,"RIGHT",0.64},
+    {2560,1440,1920,1080,2530,1353,"TOP",0.75},
+}) do
+    local gw,gh,ww,wh,rw,rh,side,scale = unpack(size)
+    local gx,gy = side == "RIGHT" and ww or 0, side == "TOP" and wh or 0
+    pw = side == "TOP" and math.max(gw,ww) or gw+ww
+    ph = side == "TOP" and gh+wh or math.max(gh,wh)
+    uiScale = scale
+    OffhandCompanionTopology = {
+        schema=1, mode="DUAL_DISPLAY", physicalWidth=pw, physicalHeight=ph,
+        game={x=gx,y=gy,width=gw,height=gh},
+        workspace={x=side == "LEFT" and gw or 0,y=0,width=ww,height=wh},
+    }
+    local roots,world,text,plates = writes,worldWrites,cvarWrites.WorldTextScale_v2 or 0,searches
+    addon._displayGeometryTransitionActive = true
+    for i = 1, 5 do addon.Viewport:ScheduleNamePlateVisualScale() end
+    assert(searches == plates, "nameplates were enumerated against interim geometry")
+    addon.Viewport:ApplyGlobalScale()
+    assert(searches == plates+1, "settled scale missed the nameplate refresh")
+    addon._displayGeometryTransitionActive = false
+    addon.Viewport:Apply()
+    local l,b,w,h = worldPixels()
+    near(l,gx); near(b,gy); near(w,gw); near(h,gh)
+    near(uiScale,scale*gh/ph)
+    local mixed = gh ~= ph
+    near(worldTextV2Scale,mixed and uiScale or 1)
+    pw,ph = rw,rh
+    assert(not addon.Viewport:GetMetrics().isSpanned, "stale bridge accepted after restore")
+    addon.Viewport:ApplyGlobalScale()
+    addon.Viewport:Apply()
+    near(uiScale,scale); near(worldTextV2Scale,1)
+    assert(WorldFrame.allPoints == UIParent and worldWrites == world,
+        "restore wrote native world scale or left renderer constrained")
+    assert(writes-roots == (mixed and 2 or 0), "extra root scale write during restore")
+    assert((cvarWrites.WorldTextScale_v2 or 0)-text == (mixed and 2 or 0),
+        "extra world-text write during restore")
+end
+print("PASS: Forever native-scale Companion spans and full work-area restores across six geometries")
 

@@ -1,27 +1,25 @@
 # Offhand Multibox Companion
 
-**Version 1.2.4** integrates the Windows Companion changes from [Offhand 2.1.9 Beta 9](https://github.com/N4UX-GIT/Offhand-DualMonitor/releases/tag/v2.1.9-beta.9). **Automatic · launch order** keeps client 2 in the center. The planner starts with five slots, **Center + sides** and **Fill available space**.
+**Version 1.2.5** swaps the positions of clients 3 and 4 in the automatic five-client **Center + sides** layout. Start WoW in the same order as before. Client 2 stays in the center and takes the Offhand span. The number of each client still matches its launch order.
 
 ## What changed
 
-- When you span a client, confirm you are in game and ready. The Companion checks that WoW keeps the new size. Wait for the confirmation before following any reload prompt. Setup's optional auto-span waits until you complete a span with **Don't ask again** selected.
-- The Companion warns when Windows is low on memory. Critical memory pressure pauses automatic spanning. Monitoring can reselect a single WoW Forever client after a restart. Multibox continues to match clients by launch order.
-- Setup, Advanced and the guided tour follow the Windows language. The globe next to Help lets you choose a language. Exit and reopen the Companion to apply it. The Multibox controls remain in English.
-
-This ZIP contains the portable fork Companion. The [Offhand Beta 53 addon](https://github.com/N4UX-GIT/Offhand-DualMonitor/releases/download/v2.1.5-beta.53/Offhand-v2.1.5-beta.53.zip) is a separate download for the new HUD and workspace features. Keep using the fork's Offhand.exe for Multibox.
+- Select **Automatic · launch order** for the new layout. It starts with five slots and **Fill available space**. Client 3 goes to the upper right and client 4 to the lower left. Your saved squads keep their positions.
+- This fork includes the upstream addon changes through **Offhand 2.1.5 Beta 55**. The Windows Companion is still compatible with **2.1.9 Beta 9**.
+- The portable ZIP contains the Multibox Companion. For HUD scaling and placement updates in WoW, use the [separate Beta 55 addon](https://github.com/N4UX-GIT/Offhand-DualMonitor/releases/download/v2.1.5-beta.55/Offhand-v2.1.5-beta.55.zip). If you tried Beta 54, you may see **Check your HUD size** in game. Preview the size before moving frames.
 
 ## Default layout
 
 | Left display | Main display | Right display |
 | --- | --- | --- |
-| 1 above 3 | 2, full size | 4 above 5 |
+| 1 above 4 | 2, full size | 3 above 5 |
 
 Download the portable ZIP and `checksums-sha256.txt` from the same release. Compare the output of `Get-FileHash -Algorithm SHA256 <zip-file>` in PowerShell with the checksum. Exit the old Companion from the tray, extract the ZIP and open `Offhand.exe`. [Fork releases](https://github.com/Iceskull7/Offhand-DualMonitor/releases/latest)
 
 ## Start clients one at a time
 
 1. Open **Multibox** and select **Automatic · launch order**. If you last used a saved squad or **Manual selection**, the Companion remembers that choice.
-2. Start the upper-left client first and your main client second. Already running clients count, oldest first. Start client 3 for the lower left, then 4 and 5 for the right. You can choose a smaller team with the numbered buttons. With one slot, client 1 takes the main display and Offhand. The default plan grows beyond five clients until you pick a fixed count, up to ten.
+2. Start the upper-left client first and your main client second. Already running clients count, oldest first. Start client 3 for the upper right, 4 for the lower left and 5 for the lower right. You can choose a smaller team with the numbered buttons. With one slot, client 1 takes the main display and Offhand. The default plan grows beyond five clients until you pick a fixed count, up to ten.
 3. For three monitors in a row and one above, check that **Main monitor** is the middle screen. To use the upper screen for Offhand, enable **Use Offhand span**. Check **Mainhand** and **Offhand**, then choose **Span Offhand** for client 2. The four side windows stay in place.
 4. Choose **Apply layout** when ready. This places the assigned windows outside the span. Assignment alone leaves the windows in place. If you launch more clients, apply again.
 5. To continue playing with the Companion completely closed, enable **Keep layout after Exit Companion** and use **Exit Companion**. Existing windows keep their positions. To place newly launched windows, reopen the Companion.

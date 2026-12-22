@@ -666,6 +666,11 @@ namespace Offhand.Companion
         private void SetPlannerCount(int count, bool growing = false)
         {
             bool resized = count != plannerSlots.Count;
+            // An unpinned plan can grow past five. Use the new size's preset
+            // only if the player hasn't rearranged its tiles.
+            bool followPreset = growing && plannerPreset.HasValue;
+            for (int i = 0; followPreset && i < plannerSlots.Count; i++)
+                followPreset = plannerSlots[i].Order == DefaultPlacementOrder(i);
             while (plannerSlots.Count > count) plannerSlots.RemoveAt(plannerSlots.Count - 1);
             while (plannerSlots.Count < count) {
                 int i = plannerSlots.Count;
@@ -683,7 +688,7 @@ namespace Offhand.Companion
             }
             RebuildPlannerRows();
             if (LaunchOrderActive && resized) RefreshPlannerSpan(clientSelection.Current);
-            if (growing) {
+            if (growing && !followPreset) {
                 // Preserve swaps, custom geometry and the chosen aspect mode.
                 RefreshPresetPositions();
             }
@@ -850,6 +855,18 @@ namespace Offhand.Companion
             return areas.FindIndex(area => !area.IsEmpty);
         }
 
+        // The layout engine visits the main tile, then each stack from top
+        // to bottom. Keep launch numbers stable when placing 1/4 and 3/5.
+        private static readonly int[] AutomaticFiveOrder = { 1, 0, 3, 2, 4 };
+
+        private int DefaultPlacementOrder(int index)
+        {
+            if (AutomaticPlan && plannerPreset == PlannerPreset.CenterSides && plannerSlots.Count == AutomaticFiveOrder.Length)
+                return AutomaticFiveOrder[index];
+            int main = plannerPreset.HasValue ? PlannerOffhandIndex : 0;
+            return index == main ? 0 : index < main ? index + 1 : index;
+        }
+
         private void SelectPlannerLayout(string mode)
         {
             spanFallback = null;
@@ -859,11 +876,8 @@ namespace Offhand.Companion
             if (!plannerPreset.HasValue) plannerLayout = (MultiboxLayout)Enum.Parse(typeof(MultiboxLayout), mode);
             plannerCustom = false;
             plannerLastAction = null;
-            // Presets put the main tile first. Only change the placement order,
-            // leaving the launch numbers and client bindings intact.
-            int main = plannerPreset.HasValue ? PlannerOffhandIndex : 0;
             for (int i = 0; i < plannerSlots.Count; i++) {
-                plannerSlots[i].Order = i == main ? 0 : i < main ? i + 1 : i;
+                plannerSlots[i].Order = DefaultPlacementOrder(i);
                 plannerSlots[i].Manual = null;
             }
             if (!ratioChosen) {

@@ -6,6 +6,25 @@ and character swaps do not repeat the notice. Downgrades preserve a newer
 acknowledgement. A saved setup handoff takes priority on that login; the notice
 remains unread. The player can always reopen it with `/offhand whatsnew`.
 
+Beta 55 on Forever keeps Beta 54's Mainhand, scale, addon and window topics
+in order. The scale page explains the corrected upgrade behavior and preview.
+A fifth page covers the new display and addon placement fixes. An eligible
+keyboard and mouse profile gets a
+separate scale decision before the guide when spanned. If the user sees
+the guide on one screen, the pending decision can still appear on a later
+span. Dismissing the guide does not acknowledge any profile's scale.
+Choosing **Later** postpones the decision until the next UI session.
+The recovery dialog uses the same theme border as the guide. Both are
+translated in all 11 locales. The paired Companion and Store hint are unchanged.
+
+Beta 54 opened on Forever with Mainhand placement and the two restore
+actions, followed by the change from 70% to WoW scale, HUD addon fixes
+and pop-up and window fixes. Other clients get a single Forever summary.
+An older recorded Windows span adds one reminder before these pages.
+Windows Companion remains at 2.1.9 Beta 9. The guide and DaylightUI
+setup step have translations in all 11 locales. A player who dismissed
+an earlier Beta 54 build can replay it with `/offhand whatsnew`.
+
 The Beta 52 source guide opens with switching linked layouts on Forever
 or separate keyboard and mouse layouts on Retail. Both explain automatic
 pairing during setup, copying an existing layout and the free character

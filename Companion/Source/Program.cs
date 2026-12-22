@@ -87,7 +87,7 @@ namespace Offhand.Companion
 {
     internal static class CompanionVersion
     {
-        internal const string Product = "1.2.4";
+        internal const string Product = "1.2.5";
         internal const string File = Product + ".0";
 
         // Installed Offhand addons compare this upstream writer version against their TOC minimum.
@@ -9830,7 +9830,7 @@ namespace Offhand.Companion
                     AppendHelpSection(guide, sectionFont, Loc.T("Bug fixes"),
                         Loc.T("Forever recovery now keeps each character's saved HUD library separate. Keep a backup of your layouts."));
                     AppendHelpSection(guide, sectionFont, "Automatic layout for five clients",
-                        "Automatic starts with Center + sides and Fill available space. Start the upper-left client first and your main client second. Client 3 goes below client 1. Clients 4 and 5 share the right display.",
+                        "Automatic starts with Center + sides and Fill available space. Client 2 takes the main display. Client 1 sits above client 4 on the left, and client 3 sits above client 5 on the right.",
                         "Use Offhand span reserves client 2 and waits for the second launch. Select a single slot to use client 1 instead. Existing squads keep their saved layout and Offhand client.");
                     AppendHelpSection(guide, sectionFont, "Taskbars on side monitors",
                         "Select Use full monitor and Remove Title Bars, then apply the layout. Borderless windows that overlap the taskbar now request fullscreen presentation even when two clients share a display.",
